@@ -171,6 +171,66 @@ can either pass a static `extra_repos` value or add a similar pre-step.
 
 Cron time can be changed in the consumer wrapper. Default 03:00 UTC.
 
+## Nightly digest without a workflow in the repository
+
+`scripts/llm-nightly-fire.py` does the job of the nightly workflow for many
+repositories at once, from a local cron job. The repositories need no wrapper
+workflow, variables or secrets. It selects PRs like the reusable workflow and
+sends the same request; there is no review on PR open, new PRs wait for the
+next run.
+
+1. Create the nightly routine as described in *Per-repo routine creation*,
+   but attach every repository that should be reviewed. Alternatively create
+   one routine per repository and configure each in its own section.
+2. Install the script, so that switching branches in the checkout does not
+   affect the cron job, and the configuration:
+
+   ```sh
+   install -Dm755 scripts/llm-nightly-fire.py ~/.local/bin/llm-nightly-fire
+   install -Dm600 scripts/llm-nightly.conf.example ~/.config/llm-nightly/config
+   install -m600 /dev/null ~/.config/llm-nightly/routine-token
+   ```
+
+3. Put the routine token into `routine-token` and set `routine_id` in
+   `config`. The file also selects the reviewed repositories (`repos`) and
+   the repositories checked out in addition (`extra_repos`). The example lists
+   the dependencies of every project; update the refs of external projects
+   when OpenWrt updates the package.
+4. Check with `llm-nightly-fire --dry-run`, then fire for a single repository
+   with `llm-nightly-fire openwrt/odhcpd`.
+5. Run it nightly, either from cron:
+
+   ```
+   0 3 * * * $HOME/.local/bin/llm-nightly-fire
+   ```
+
+   or from a systemd user timer:
+
+   ```ini
+   # ~/.config/systemd/user/llm-nightly.service
+   [Service]
+   Type=oneshot
+   ExecStart=%h/.local/bin/llm-nightly-fire
+
+   # ~/.config/systemd/user/llm-nightly.timer
+   [Timer]
+   OnCalendar=*-*-* 03:00:00
+   Persistent=true
+
+   [Install]
+   WantedBy=timers.target
+   ```
+
+   ```sh
+   systemctl --user enable --now llm-nightly.timer
+   loginctl enable-linger   # also run while logged out
+   ```
+
+The output lists the session URL of every fire. The script exits non-zero if
+a repository could not be checked or a fire failed; nothing is retried, the
+next run picks up what is left. Do not start it again while sessions of the
+previous run are still reviewing, their PRs would be reviewed twice.
+
 ## Verifying
 
 1. Open a small test PR. Within ~1 minute, the PR-review routine should fire

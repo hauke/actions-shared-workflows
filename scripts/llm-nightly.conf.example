@@ -1,0 +1,373 @@
+# Configuration of scripts/llm-nightly-fire.py.
+# Copy to ~/.config/llm-nightly/config and edit.
+#
+# Lists are separated by whitespace, newlines or commas.
+
+[nightly]
+# The nightly digest routine and the file holding its bearer token (mode 600).
+# One routine can serve all repositories if they are all attached to it.
+routine_id =
+routine_token_file = ~/.config/llm-nightly/routine-token
+
+# A GitHub token without any scopes is enough, it only reads public PRs.
+# Without this, $GH_TOKEN and then `gh auth token` are used. If gh keeps its
+# token in the desktop keyring, the latter needs you to be logged in.
+#github_token_file = ~/.config/llm-nightly/github-token
+
+# Repositories to review, as owner/name.
+repos =
+    openwrt/actions-shared-workflows
+    openwrt/asu
+    openwrt/buildbot
+    openwrt/cgi-io
+    openwrt/docker
+    openwrt/downloads-openwrt-org
+    openwrt/firewall3
+    openwrt/firewall4
+    openwrt/firmware-selector-openwrt-org
+    openwrt/firmware-utils
+    openwrt/firmware_qca-wireless
+    openwrt/fstools
+    openwrt/fwtool
+    openwrt/iwinfo
+    openwrt/jsonpath
+    openwrt/libnl-tiny
+    openwrt/libubox
+    openwrt/mdnsd
+    openwrt/netifd
+    openwrt/odhcp6c
+    openwrt/odhcpd
+    openwrt/omcproxy
+    openwrt/openwrt-bot-worker
+    openwrt/procd
+    openwrt/qosify
+    openwrt/relayd
+    openwrt/routing
+    openwrt/rpcd
+    openwrt/telephony
+    openwrt/ubox
+    openwrt/ubus
+    openwrt/ucert
+    openwrt/uci
+    openwrt/uclient
+    openwrt/udebug
+    openwrt/ugps
+    openwrt/uhttpd
+    openwrt/umbim
+    openwrt/unetd
+    openwrt/usbmode
+    openwrt/usign
+    openwrt/usteer
+    openwrt/ustp
+    openwrt/ustream-ssl
+    openwrt/video
+
+# Never review these, they run the GitHub action themselves.
+skip =
+    openwrt/openwrt
+    openwrt/packages
+    openwrt/luci
+
+# Repositories the routine checks out in addition to the reviewed one, to look
+# up the code it uses. Each entry is owner/name[:ref] or
+# http(s)://host/path[.git]:ref, without a ref the default branch is used.
+# These are for every review: the packaging, init scripts and patches in
+# openwrt.git, and libubox, which nearly all projects use. The dependencies of
+# each project are in its section below.
+extra_repos =
+    openwrt/openwrt
+    openwrt/libubox
+
+# PRs per repository and run. The rest follows in the next runs.
+max_prs = 10
+
+# Sessions, i.e. repositories, per run. Repositories with the most recent PR
+# activity go first. A routine accepts at most 30 fires per hour.
+max_fires = 1
+
+# A section per repository can override routine_id, routine_token_file and
+# max_prs. Its extra_repos are added to the ones above.
+#
+# The sections below list the direct dependencies: the libraries a project
+# builds against, the services it talks to over ubus, and the kernel where it
+# uses its interfaces. Sections of repositories which are not in repos are
+# ignored. The refs of external projects follow the versions in
+# openwrt.git main, update them together with the packages.
+
+[openwrt/actions-shared-workflows]
+extra_repos =
+    openwrt/packages
+    openwrt/luci
+    openwrt/routing
+    openwrt/telephony
+    openwrt/buildbot
+    openwrt/docker
+    openwrt/keyring
+    openwrt/gh-action-sdk
+
+[openwrt/asu]
+extra_repos =
+    openwrt/docker
+    openwrt/packages
+    openwrt/luci
+    openwrt/firmware-selector-openwrt-org
+
+[openwrt/buildbot]
+extra_repos =
+    buildbot/buildbot:v3.11.8
+
+[openwrt/cgi-io]
+extra_repos =
+    openwrt/ubus
+    openwrt/rpcd
+
+[openwrt/docker]
+extra_repos =
+    openwrt/buildbot
+    openwrt/keyring
+
+[openwrt/firewall3]
+extra_repos =
+    openwrt/ubus
+    openwrt/uci
+    openwrt/netifd
+    openwrt/procd
+    https://git.netfilter.org/iptables:v1.8.10
+    gregkh/linux:linux-6.18.y
+
+[openwrt/firewall4]
+extra_repos =
+    openwrt/ubus
+    openwrt/uci
+    openwrt/netifd
+    openwrt/procd
+    ucode-lang/ucode
+    https://git.netfilter.org/nftables:v1.1.7
+    gregkh/linux:linux-6.18.y
+
+[openwrt/firmware-selector-openwrt-org]
+extra_repos =
+    openwrt/asu
+
+[openwrt/firmware-utils]
+extra_repos =
+    openssl/openssl:openssl-3.5
+    madler/zlib:v1.3.2
+
+[openwrt/firmware_qca-wireless]
+extra_repos =
+    qca/qca-swiss-army-knife
+    gregkh/linux:linux-6.18.y
+
+[openwrt/fstools]
+extra_repos =
+    openwrt/ubus
+    openwrt/uci
+    openwrt/ubox
+    json-c/json-c:json-c-0.19
+    util-linux/util-linux:v2.42.4
+    gregkh/linux:linux-6.18.y
+
+[openwrt/iwinfo]
+extra_repos =
+    openwrt/ubus
+    openwrt/uci
+    openwrt/libnl-tiny
+    openwrt/netifd
+    lua/lua:v5.1.1
+    gregkh/linux:linux-6.18.y
+
+[openwrt/jsonpath]
+extra_repos =
+    json-c/json-c:json-c-0.19
+
+[openwrt/libnl-tiny]
+extra_repos =
+    gregkh/linux:linux-6.18.y
+
+[openwrt/libubox]
+extra_repos =
+    json-c/json-c:json-c-0.19
+    lua/lua:v5.1.1
+
+[openwrt/mdnsd]
+extra_repos =
+    openwrt/ubus
+    openwrt/udebug
+    openwrt/procd
+    json-c/json-c:json-c-0.19
+
+[openwrt/netifd]
+extra_repos =
+    openwrt/ubus
+    openwrt/uci
+    openwrt/udebug
+    openwrt/libnl-tiny
+    openwrt/procd
+    ucode-lang/ucode
+    json-c/json-c:json-c-0.19
+    gregkh/linux:linux-6.18.y
+
+[openwrt/odhcp6c]
+extra_repos =
+    openwrt/ubus
+    gregkh/linux:linux-6.18.y
+
+[openwrt/odhcpd]
+extra_repos =
+    openwrt/ubus
+    openwrt/uci
+    openwrt/libnl-tiny
+    openwrt/netifd
+    openwrt/procd
+    json-c/json-c:json-c-0.19
+    gregkh/linux:linux-6.18.y
+
+[openwrt/omcproxy]
+extra_repos =
+    openwrt/ubus
+    gregkh/linux:linux-6.18.y
+
+[openwrt/openwrt-bot-worker]
+extra_repos =
+    openwrt/packages
+    openwrt/luci
+    openwrt/actions-shared-workflows
+
+[openwrt/procd]
+extra_repos =
+    openwrt/ubus
+    openwrt/uci
+    openwrt/udebug
+    openwrt/ubox
+    openwrt/fstools
+    openwrt/netifd
+    openwrt/odhcpd
+    openwrt/rpcd
+    ucode-lang/ucode
+    json-c/json-c:json-c-0.19
+    SELinuxProject/selinux:libselinux-3.12.1
+    gregkh/linux:linux-6.18.y
+
+[openwrt/qosify]
+extra_repos =
+    openwrt/ubus
+    openwrt/libnl-tiny
+    nbd168/bridger
+    libbpf/libbpf:v1.8.0
+    https://thekelleys.org.uk/git/dnsmasq.git:master
+    gregkh/linux:linux-6.18.y
+
+[openwrt/relayd]
+extra_repos =
+    gregkh/linux:linux-6.18.y
+
+[openwrt/routing]
+extra_repos =
+    openwrt/packages
+    openwrt/luci
+
+[openwrt/rpcd]
+extra_repos =
+    openwrt/ubus
+    openwrt/uci
+    openwrt/iwinfo
+    openwrt/procd
+    ucode-lang/ucode
+    json-c/json-c:json-c-0.19
+
+[openwrt/telephony]
+extra_repos =
+    openwrt/packages
+
+[openwrt/ubox]
+extra_repos =
+    openwrt/ubus
+    openwrt/uci
+    openwrt/udebug
+    openwrt/procd
+    json-c/json-c:json-c-0.19
+    gregkh/linux:linux-6.18.y
+
+[openwrt/ubus]
+extra_repos =
+    json-c/json-c:json-c-0.19
+    lua/lua:v5.1.1
+
+[openwrt/ucert]
+extra_repos =
+    openwrt/usign
+    json-c/json-c:json-c-0.19
+
+[openwrt/uci]
+extra_repos =
+    lua/lua:v5.1.1
+
+[openwrt/uclient]
+extra_repos =
+    openwrt/ustream-ssl
+    ucode-lang/ucode
+
+[openwrt/udebug]
+extra_repos =
+    openwrt/ubus
+    ucode-lang/ucode
+
+[openwrt/ugps]
+extra_repos =
+    openwrt/ubus
+
+[openwrt/uhttpd]
+extra_repos =
+    openwrt/ubus
+    openwrt/rpcd
+    openwrt/ustream-ssl
+    ucode-lang/ucode
+    json-c/json-c:json-c-0.19
+    lua/lua:v5.1.1
+
+[openwrt/umbim]
+extra_repos =
+    gregkh/linux:linux-6.18.y
+
+[openwrt/unetd]
+extra_repos =
+    openwrt/ubus
+    openwrt/udebug
+    openwrt/libnl-tiny
+    openwrt/netifd
+    openwrt/procd
+    ucode-lang/ucode
+    json-c/json-c:json-c-0.19
+    libbpf/libbpf:v1.8.0
+    gregkh/linux:linux-6.18.y
+
+[openwrt/usbmode]
+extra_repos =
+    json-c/json-c:json-c-0.19
+    libusb/libusb:v1.0.30
+
+[openwrt/usteer]
+extra_repos =
+    openwrt/ubus
+    openwrt/libnl-tiny
+    openwrt/netifd
+    json-c/json-c:json-c-0.19
+    the-tcpdump-group/libpcap:libpcap-1.11.1
+    gregkh/linux:linux-6.18.y
+
+[openwrt/ustp]
+extra_repos =
+    openwrt/ubus
+    openwrt/netifd
+    gregkh/linux:linux-6.18.y
+
+[openwrt/ustream-ssl]
+extra_repos =
+    Mbed-TLS/mbedtls:mbedtls-3.6
+    openssl/openssl:openssl-3.5
+    wolfSSL/wolfssl:v5.9.4-stable
+
+[openwrt/video]
+extra_repos =
+    openwrt/packages
