@@ -4,15 +4,21 @@ Per-PR and nightly LLM-driven code review for OpenWrt repositories. Powered
 by Claude Code routines fired over their HTTP API from GitHub Actions, so
 forked-PR review works without exposing repo secrets to fork workflows.
 
+There are two ways to run it. *Hourly reviews without a workflow* below is a
+local cron job which reviews many repositories without any setup in them, with
+one session per PR. Everything before that section describes the GitHub Actions
+workflows, which it is meant to replace.
+
 ## Architecture
 
 Two routines per consumer repository:
 
 - **PR review routine** — fired by `pull_request_target: [opened, reopened]`.
-  Posts a single GitHub PR review with optional commit-vs-message checks and
-  inline line-anchored comments for issues. No summary and no recap of the
-  change: the body carries commit-check bullets only, and inline comments are
-  capped at three sentences plus an optional `suggestion` block.
+  Posts inline line-anchored comments for issues, and one summary comment per
+  PR with the commit-vs-message checks. No recap of the change, and inline
+  comments are capped at three sentences plus an optional `suggestion` block.
+  The hourly reviews use the same prompt, so this routine needs the
+  *Cloud environment* described there as well and ignores `extra_repos`.
 - **Nightly digest routine** — fired by an Actions cron at 03:00 UTC. Walks
   open PRs that have new commits since the last bot review and posts a new
   review covering only the newly-added commits, and replies
@@ -171,18 +177,80 @@ can either pass a static `extra_repos` value or add a similar pre-step.
 
 Cron time can be changed in the consumer wrapper. Default 03:00 UTC.
 
-## Nightly digest without a workflow in the repository
+## Hourly reviews without a workflow
 
-`scripts/llm-nightly-fire.py` does the job of the nightly workflow for many
-repositories at once, from a local cron job. The repositories need no wrapper
-workflow, variables or secrets. It selects PRs like the reusable workflow and
-sends the same request; there is no review on PR open, new PRs wait for the
-next run.
+`scripts/llm-nightly-fire.py` looks through many repositories from a local cron
+job and starts one session for every PR which needs a review. The repositories
+need no wrapper workflow, variables or secrets.
 
-1. Create the nightly routine as described in *Per-repo routine creation*,
-   but attach every repository that should be reviewed. Alternatively create
-   one routine per repository and configure each in its own section.
-2. Install the script, so that switching branches in the checkout does not
+- **Which PRs.** All open PRs whose head the bot has not reviewed. PRs without
+  any review go first, over all repositories, then the ones which changed since
+  their last review. Only the 100 most recently updated PRs of a repository are
+  looked at.
+- **What is posted.** New findings on the code are posted as a review with
+  inline comments. Everything else is in one comment per PR, which the bot
+  edits on every review. It names the reviewed commit and lists the
+  commit-message problems which are still open. GitHub does not notify anybody
+  about an edited comment.
+- **Limits.** A routine accepts 30 fires per hour and an account 100 over all
+  its routines. When a limit is reached, the run ends normally and the next one
+  finds the remaining PRs again. The same goes for `max_fires`.
+
+| File                                | Purpose                                                  |
+| ----------------------------------- | -------------------------------------------------------- |
+| `scripts/llm-nightly-fire.py`       | Finds the PRs and fires the routine, runs locally        |
+| `scripts/llm-nightly.conf.example`  | Its configuration                                        |
+| `llm-review-prompts/llm-pr-review.md` | Prompt of the routine                                  |
+| `scripts/llm-review-repos.list`     | Repositories checked out in every session                |
+| `scripts/llm-review-repos.py`       | Clones and updates them, runs in the cloud environment   |
+
+The sessions load the last two from the `main` branch of this repository, so a
+change to them takes effect with the next session after it is merged.
+
+### Cloud environment
+
+Every session works with the same set of repositories: all OpenWrt ones and the
+external projects they use. Cloning them takes minutes, so the setup script of
+the cloud environment does it once. Anthropic takes a snapshot of the disk
+afterwards and starts the following sessions from it, for about two days. The
+first step of every session then only fetches what is new.
+
+1. Create an environment at https://claude.ai/code with this setup script:
+
+   ```sh
+   #!/bin/bash
+   git clone -q --depth=1 https://github.com/openwrt/actions-shared-workflows /opt/llm-review/tools
+   python3 /opt/llm-review/tools/scripts/llm-review-repos.py setup || true
+   ```
+
+2. Under *Network access* choose *Limited*, keep *Allow package managers*
+   checked and add the hosts in `llm-review-repos.list` which are not on
+   GitHub: `git.netfilter.org` and `thekelleys.org.uk`.
+
+A snapshot is only taken if the setup script finishes within about five
+minutes. `setup` therefore stops after four and leaves out what is not cloned
+by then. Every session clones what is missing, so a repository which never makes
+it into the snapshot costs time in each of them. The log of the setup script
+names the ones left out.
+
+To add a repository or change a version, edit `llm-review-repos.list`. Update
+the versions of external projects when OpenWrt updates the package.
+
+### Routine
+
+Create one routine as described in *Per-repo routine creation*, with these
+differences:
+
+- **Prompt:** `llm-review-prompts/llm-pr-review.md`.
+- **Repository:** attach every repository that should be reviewed. A session
+  can only post to attached repositories.
+- **Environment:** the one from above.
+
+A busy repository can get a routine, and with it an hourly limit, of its own.
+
+### Cron job
+
+1. Install the script, so that switching branches in the checkout does not
    affect the cron job, and the configuration:
 
    ```sh
@@ -191,17 +259,14 @@ next run.
    install -m600 /dev/null ~/.config/llm-nightly/routine-token
    ```
 
-3. Put the routine token into `routine-token` and set `routine_id` in
-   `config`. The file also selects the reviewed repositories (`repos`) and
-   the repositories checked out in addition (`extra_repos`). The example lists
-   the dependencies of every project; update the refs of external projects
-   when OpenWrt updates the package.
-4. Check with `llm-nightly-fire --dry-run`, then fire for a single repository
-   with `llm-nightly-fire openwrt/odhcpd`.
-5. Run it nightly, either from cron:
+2. Put the routine token into `routine-token` and set `routine_id` in
+   `config`. The file also selects the reviewed repositories (`repos`).
+3. Check with `llm-nightly-fire --dry-run`, then set `max_fires = 1` and review
+   a single PR with `llm-nightly-fire openwrt/odhcpd`.
+4. Run it every hour, either from cron:
 
    ```
-   0 3 * * * $HOME/.local/bin/llm-nightly-fire
+   0 * * * * $HOME/.local/bin/llm-nightly-fire
    ```
 
    or from a systemd user timer:
@@ -214,7 +279,7 @@ next run.
 
    # ~/.config/systemd/user/llm-nightly.timer
    [Timer]
-   OnCalendar=*-*-* 03:00:00
+   OnCalendar=hourly
    Persistent=true
 
    [Install]
@@ -226,10 +291,18 @@ next run.
    loginctl enable-linger   # also run while logged out
    ```
 
-The output lists the session URL of every fire. The script exits non-zero if
-a repository could not be checked or a fire failed; nothing is retried, the
-next run picks up what is left. Do not start it again while sessions of the
-previous run are still reviewing, their PRs would be reviewed twice.
+The output lists the session URL of every fire. The script exits non-zero if a
+repository could not be checked or a fire failed for another reason than the
+rate limit. It does not remember what it fired:
+
+- A PR whose session is still running when the next run starts is fired again.
+  A session checks for a review of the same commit before it posts, so this
+  normally costs a session, not a duplicate review.
+- A PR whose session fails is fired again by every run. If the same PR shows up
+  every hour, look at its session.
+
+When changing the format of the request, update the prompt in the routine first
+and the installed script afterwards.
 
 ## Verifying
 
