@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Fire the LLM nightly digest routine for many repositories from one place.
+"""Fire the LLM review routine for the pull requests which need a review.
 
-Does what .github/workflows/reusable_llm-nightly-digest.yml does, for every
-repository named in a config file, so the repositories need no workflow of
-their own. Meant to run from cron or a systemd timer.
+Looks through the repositories named in a config file and starts one session
+per pull request whose head the bot has not reviewed yet. Meant to run every
+hour from cron or a systemd timer, what one run leaves over is found again by
+the next one.
 
 See scripts/llm-nightly.conf.example for the configuration and
 docs/llm-review-setup.md for the setup.
@@ -21,21 +22,22 @@ import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import NamedTuple
 
 DEFAULT_CONFIG = "~/.config/llm-nightly/config"
 MAIN = "nightly"
-REPO_KEYS = {"routine_id", "routine_token_file", "extra_repos", "max_prs"}
+REPO_KEYS = {"routine_id", "routine_token_file"}
 MAIN_KEYS = REPO_KEYS | {
     "repos", "skip", "bot_user", "max_fires", "github_token_file",
 }
 
 REPO_RE = re.compile(r"[\w.-]+/[\w.-]+")
-# The ref is whatever follows the last ":", as in the routine prompt.
-EXTRA_RE = re.compile(r"(?:https?://[^\s,]+/[^\s,:]+|[\w.-]+/[\w.-]+):[\w./-]+")
+# The review routine keeps one comment per pull request and records the commit
+# it reviewed in there, see llm-review-prompts/llm-pr-review.md.
+MARKER_RE = re.compile(r"<!-- openwrt-ai-review:head=([0-9a-f]{40}) -->")
 
-# Like the workflow: the 100 most recently updated open PRs. Asking for the
-# bot's own last review costs one request per repository instead of two per PR,
-# and other people's reviews cannot push it out of view.
+# The 100 most recently updated open PRs of a repository. The bot edits its
+# comment on every review, so sorting by update keeps it in view.
 PR_QUERY = """
 query($owner: String!, $name: String!, $bot: String!) {
   repository(owner: $owner, name: $name) {
@@ -44,10 +46,24 @@ query($owner: String!, $name: String!, $bot: String!) {
       nodes {
         number updatedAt headRefOid
         reviews(last: 1, author: $bot) { nodes { commit { oid } } }
+        comments(first: 100, orderBy: {field: UPDATED_AT, direction: DESC}) {
+          nodes { author { login } body }
+        }
       }
     }
   }
 }"""
+
+
+class PullRequest(NamedTuple):
+    repo: str
+    number: int
+    updated: str
+    new: bool  # the bot has not reviewed it at all
+
+    def __str__(self):
+        kind = "first review" if self.new else "re-review"
+        return f"{self.repo}#{self.number} ({kind})"
 
 
 def log(msg):
@@ -97,36 +113,43 @@ def graphql(token, query, **variables):
                 {"Authorization": f"Bearer {token}"})
 
 
+def last_reviewed(pr, bot):
+    """The commit the bot reviewed last, or None if it never did."""
+    for comment in pr["comments"]["nodes"]:
+        if (comment["author"] or {}).get("login") == bot:
+            marker = MARKER_RE.search(comment["body"])
+            if marker:
+                return marker[1]
+    # Last reviewed before the bot started to keep that comment.
+    for review in pr["reviews"]["nodes"]:
+        return (review["commit"] or {}).get("oid", "")
+    return None
+
+
 def prs_needing_review(token, repo, bot):
-    """(number, updatedAt) of PRs whose head the bot has not reviewed."""
+    """The pull requests whose head the bot has not reviewed."""
     owner, name = repo.split("/")
     reply = graphql(token, PR_QUERY, owner=owner, name=name, bot=bot)
     if reply.get("errors"):
         raise RuntimeError(reply["errors"][0]["message"])
     pending = []
     for pr in reply["data"]["repository"]["pullRequests"]["nodes"]:
-        reviewed = [(r["commit"] or {}).get("oid") for r in pr["reviews"]["nodes"]]
-        if reviewed != [pr["headRefOid"]]:
-            pending.append((pr["number"], pr["updatedAt"]))
+        reviewed = last_reviewed(pr, bot)
+        if reviewed != pr["headRefOid"]:
+            pending.append(PullRequest(repo, pr["number"], pr["updatedAt"],
+                                       reviewed is None))
     return pending
 
 
-def default_branches(token, repos):
-    """Map each repository to its default branch, leaving out unknown ones."""
-    if not repos:
-        return {}
-    fields = "\n".join(
-        "r{}: repository(owner: {}, name: {}) {{ defaultBranchRef {{ name }} }}"
-        .format(i, *map(json.dumps, repo.split("/")))
-        for i, repo in enumerate(repos))
-    data = graphql(token, f"query {{ {fields} }}").get("data") or {}
-    return {repo: data[f"r{i}"]["defaultBranchRef"]["name"]
-            for i, repo in enumerate(repos)
-            if (data.get(f"r{i}") or {}).get("defaultBranchRef")}
+def review_order(prs):
+    """First the never reviewed ones, each group by most recent activity."""
+    return sorted(sorted(prs, key=lambda pr: pr.updated, reverse=True),
+                  key=lambda pr: not pr.new)
 
 
-def fire(routine_id, token, text):
+def fire(routine_id, token, pr):
     """Start one session and return its URL. Never retried: not idempotent."""
+    text = f"mode=pr-review\nbase_repo={pr.repo}\npr_number={pr.number}"
     return post(
         f"https://api.anthropic.com/v1/claude_code/routines/{routine_id}/fire",
         {"text": text},
@@ -160,7 +183,7 @@ class Config:
         self.main = self.cp[MAIN]
         self.bot = self.main.get("bot_user", "openwrt-ai")
         self.max_fires = self.number(self.main.get("max_fires", ""),
-                                     "max_fires", 25)
+                                     "max_fires", 30)
 
         repos = self.words(self.main, "repos")
         for repo in repos + self.words(self.main, "skip"):
@@ -186,21 +209,6 @@ class Config:
         """A per-repository value, falling back to the [nightly] one."""
         own = self.cp[repo].get(key) if repo in self.cp else None
         return (own if own is not None else self.main.get(key, "")).strip()
-
-    def max_prs(self, repo):
-        return self.number(self.get(repo, "max_prs"), "max_prs", 8)
-
-    def extra_repos(self, repo):
-        """The global extra repositories plus the repository's own ones."""
-        extra = self.words(self.main, "extra_repos")
-        if repo in self.cp:
-            extra += self.words(self.cp[repo], "extra_repos")
-        for entry in extra:
-            if not REPO_RE.fullmatch(entry) and not EXTRA_RE.fullmatch(entry):
-                die(f"extra_repos entry '{entry}' is neither owner/name[:ref] "
-                    "nor http(s)://host/path:ref")
-        # The reviewed repository itself is already in the session.
-        return [e for e in dict.fromkeys(extra) if e.split(":")[0] != repo]
 
 
 def main():
@@ -232,8 +240,6 @@ def main():
 
     # Settle every setting before the first fire, so that a mistake in the
     # config cannot stop a run halfway through.
-    extra = {repo: cfg.extra_repos(repo) for repo in repos}
-    max_prs = {repo: cfg.max_prs(repo) for repo in repos}
     routines = {}
     if not args.dry_run:
         for repo in repos:
@@ -258,59 +264,48 @@ def main():
 
     with ThreadPoolExecutor(8) as pool:
         results = dict(zip(repos, pool.map(check, repos)))
-    pending = {}
+    pending = []
     for repo, result in results.items():
         if isinstance(result, Exception):
             log(f"{repo}: cannot list PRs: {error_text(result)}")
             failed = True
-        elif result:
-            pending[repo] = result
-    log(f"{len(pending)} of {len(repos)} repositories have PRs to review")
+        else:
+            pending += result
+    new = sum(pr.new for pr in pending)
+    log(f"{len(pending)} PRs to review: {new} for the first time, "
+        f"{len(pending) - new} again")
 
-    refless = sorted({e for r in pending for e in extra[r] if ":" not in e})
-    try:
-        branches = default_branches(gh_token, refless)
-    except (OSError, ValueError) as e:
-        die(f"cannot look up default branches: {error_text(e)}")
-    for entry in refless:
-        if entry not in branches:
-            log(f"extra repository {entry} not found, leaving it out")
-            failed = True
-
-    # Most recent activity first, so that a repository working off a backlog
-    # does not keep the others waiting once max_fires is reached.
-    order = sorted(pending, key=lambda r: pending[r][0][1], reverse=True)
-    exhausted = set()
     fired = 0
-    for repo in order:
-        numbers = [str(number) for number, _ in pending[repo]]
-        now = ",".join(numbers[:max_prs[repo]])
-        left = len(numbers) - max_prs[repo]
-        what = f"{repo}: PRs {now}" + (f" ({left} more left)" if left > 0 else "")
-        if fired >= cfg.max_fires:
-            log(f"{what}: postponed, max_fires reached")
+    left = 0
+    closed = set()  # routines which accept nothing more in this run
+    for pr in review_order(pending):
+        routine_id, token = routines.get(pr.repo, (None, None))
+        if fired >= cfg.max_fires or routine_id in closed:
+            left += 1
             continue
-        refs = [e if ":" in e else f"{e}:{branches[e]}"
-                for e in extra[repo] if ":" in e or e in branches]
-        text = (f"mode=nightly-digest\nrepo={repo}\npr_numbers={now}\n"
-                f"extra_repos={','.join(refs)}")
         if args.dry_run:
-            log(f"{what}: would fire with\n    " + text.replace("\n", "\n    "))
+            log(f"{pr}: would fire")
             fired += 1
-            continue
-        routine_id, token = routines[repo]
-        if routine_id in exhausted:
-            log(f"{what}: postponed, routine is rate limited")
             continue
         try:
-            # Count failures too: a timed out request may have started a session.
+            log(f"{pr}: fired {fire(routine_id, token, pr)}")
             fired += 1
-            log(f"{what}: fired {fire(routine_id, token, text)}")
         except (OSError, ValueError) as e:
-            log(f"{what}: fire failed: {error_text(e)}")
+            if isinstance(e, urllib.error.HTTPError) and e.code < 500:
+                # Refused, and it would refuse the other PRs as well. Reaching
+                # the hourly limit is normal, everything else is a mistake.
+                closed.add(routine_id)
+                left += 1
+                if e.code == 429:
+                    log(f"{pr}: postponed, the routine is rate limited")
+                    continue
+            else:
+                # Count it, a timed out request may have started a session.
+                fired += 1
+            log(f"{pr}: fire failed: {error_text(e)}")
             failed = True
-            if isinstance(e, urllib.error.HTTPError) and e.code == 429:
-                exhausted.add(routine_id)
+    if left:
+        log(f"{left} PRs left for the next run")
     return 1 if failed else 0
 
 
