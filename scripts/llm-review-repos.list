@@ -1,0 +1,91 @@
+# Repositories checked out in every LLM review session, one per line:
+#
+#   owner/name[:ref]                     on GitHub
+#   http(s)://host/path[.git]:ref        anywhere else
+#
+# The openwrt/* ones are cloned with their history, the others only at one
+# commit: the ref, or the default branch without one. A tag stays as it is, a
+# branch is updated in every session. See scripts/llm-review-repos.py.
+#
+# With "partial" after it, git fetches old file contents only when a command
+# needs them. That makes the clones of the big repositories a lot smaller.
+
+# The big ones first, so that they are cloned while the small ones follow.
+openwrt/luci        partial
+openwrt/openwrt     partial
+gregkh/linux:linux-6.18.y
+openwrt/packages    partial
+
+# Projects
+openwrt/cgi-io
+openwrt/firewall3
+openwrt/firewall4
+openwrt/firmware-utils
+openwrt/firmware_qca-wireless
+openwrt/fstools
+openwrt/fwtool
+openwrt/iwinfo
+openwrt/jsonpath
+openwrt/libnl-tiny
+openwrt/libubox
+openwrt/mdnsd
+openwrt/netifd
+openwrt/odhcp6c
+openwrt/odhcpd
+openwrt/omcproxy
+openwrt/procd
+openwrt/qosify
+openwrt/relayd
+openwrt/rpcd
+openwrt/ubox
+openwrt/ubus
+openwrt/ucert
+openwrt/uci
+openwrt/uclient
+openwrt/udebug
+openwrt/ugps
+openwrt/uhttpd
+openwrt/umbim
+openwrt/unetd
+openwrt/usbmode
+openwrt/usign
+openwrt/usteer
+openwrt/ustp
+openwrt/ustream-ssl
+
+# Feeds
+openwrt/routing
+openwrt/telephony
+openwrt/video
+
+# Infrastructure
+openwrt/actions-shared-workflows
+openwrt/asu
+openwrt/buildbot
+openwrt/docker
+openwrt/downloads-openwrt-org
+openwrt/firmware-selector-openwrt-org
+openwrt/gh-action-sdk
+openwrt/keyring
+openwrt/openwrt-bot-worker
+
+# External projects the ones above build against or talk to. The refs follow
+# the versions in openwrt.git main, update them together with the packages.
+buildbot/buildbot:v3.11.8
+https://git.netfilter.org/iptables:v1.8.10
+https://git.netfilter.org/nftables:v1.1.7
+https://thekelleys.org.uk/git/dnsmasq.git:master
+json-c/json-c:json-c-0.19
+libbpf/libbpf:v1.8.0
+libusb/libusb:v1.0.30
+lua/lua:v5.1.1
+madler/zlib:v1.3.2
+Mbed-TLS/mbedtls:mbedtls-3.6
+nbd168/bridger
+openssl/openssl:openssl-3.5
+qca/qca-swiss-army-knife
+SELinuxProject/selinux:libselinux-3.12.1
+the-tcpdump-group/libpcap:libpcap-1.11.1
+ucode-lang/ucode
+util-linux/util-linux:v2.42.4
+wolfSSL/wolfssl:v5.9.4-stable
