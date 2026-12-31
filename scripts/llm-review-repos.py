@@ -178,6 +178,8 @@ def update(name, number):
     if not target:
         target = Repo(name)
         target.full = True
+        # Keeps a fork apart from the listed repository of the same name.
+        target.path = target.path.with_name(name.replace("/", "-"))
     # First, the review is impossible without this one.
     repos = [target] + [repo for repo in repos if repo is not target]
     failed = for_all(repos, lambda repo: repo.update(git))
