@@ -121,7 +121,8 @@ automated routine, not a helpful assistant looking for work to do.
        T=/opt/llm-review/tools
        test -d $T || git clone -q --depth=1 \
          https://github.com/openwrt/actions-shared-workflows $T
-       git -C $T pull -q --ff-only
+       git -C $T fetch -q --depth=1 origin
+       git -C $T reset -q --hard @{upstream}
        python3 $T/scripts/llm-review-repos.py update <base_repo> <pr_number>
 
    It brings all of them up to date, clones what is missing, and checks out
