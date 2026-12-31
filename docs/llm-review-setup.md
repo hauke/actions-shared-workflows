@@ -189,9 +189,13 @@ need no wrapper workflow, variables or secrets.
   looked at.
 - **What is posted.** New findings on the code are posted as a review with
   inline comments. Everything else is in one comment per PR, which the bot
-  edits on every review. It names the reviewed commit and lists the
-  commit-message problems which are still open. GitHub does not notify anybody
-  about an edited comment.
+  edits on every review. It names the reviewed commit, lists the
+  commit-message problems which are still open, and explains why CI failed.
+  GitHub does not notify anybody about an edited comment.
+- **CI.** A review starts no matter whether CI is pending, running or done, and
+  never waits for it. It explains the jobs which have failed by the time it
+  posts. What fails later is only explained by the next review, after the next
+  push.
 - **Limits.** A routine accepts 30 fires per hour and an account 100 over all
   its routines. When a limit is reached, the run ends normally and the next one
   finds the remaining PRs again. The same goes for `max_fires`.
