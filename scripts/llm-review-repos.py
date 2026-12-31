@@ -163,6 +163,9 @@ def setup():
     git = Git(SETUP_BUDGET)
     repos = [repo for repo in load() if not repo.path.is_dir()]
     failed = for_all(repos, lambda repo: repo.clone(git))
+    # Once more, some servers are overloaded now and then.
+    again = for_all(failed, lambda repo: repo.clone(git))
+    failed = {repo: failed[repo] for repo in again}
     for repo, error in failed.items():
         log(f"not cloned: {repo.source}: {error}")
     log(f"{len(repos) - len(failed)} of {len(repos)} repositories cloned")
