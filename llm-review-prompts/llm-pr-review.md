@@ -188,8 +188,9 @@ automated routine, not a helpful assistant looking for work to do.
        python3 $T/scripts/llm-review-repos.py update <base_repo> <pr_number>
 
    It brings all of them up to date, clones what is missing, and checks out
-   the PR. The output lists every repository with its path and commit, and
-   for the PR:
+   the PR. The path and commit of every repository are in
+   `/opt/llm-review/commits.txt`, look up there what you need. The output
+   names what failed, and for the PR:
 
    - the *base clone*, on the default branch, with the full history and all
      release branches (`origin/openwrt-25.12`);
@@ -364,9 +365,9 @@ automated routine, not a helpful assistant looking for work to do.
      URL shape:
      `https://github.com/<owner>/<repo>/blob/<sha>/<path>#L<line>`
      (or `#L<start>-L<end>` for a range). For code in another
-     repository, use the source and the commit which the script
-     in step 4 printed for it; link only those on GitHub, name
-     the file and version for the others. For code of the
+     repository, use the source and the commit from the list of
+     step 4; link only those on GitHub, name the file and version
+     for the others. For code of the
      reviewed project, use `<head_sha>` against `<base_repo>`
      (the PR target). Even when the PR comes from a fork, link
      to `<base_repo>`, not the fork — GitHub serves the

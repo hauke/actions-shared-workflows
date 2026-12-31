@@ -22,6 +22,8 @@ from pathlib import Path
 
 LIST = Path(__file__).resolve().with_name("llm-review-repos.list")
 BASE = Path(os.environ.get("LLM_REVIEW_DIR", "/opt/llm-review"))
+# Written by update: path, source and commit of every repository.
+COMMITS = BASE / "commits.txt"
 JOBS = 8
 
 # Seconds. The cloud environment only caches a setup script which finishes in
@@ -187,14 +189,16 @@ def update(name, number):
     repos = [target] + [repo for repo in repos if repo is not target]
     failed = for_all(repos, lambda repo: repo.update(git))
 
-    log("Repositories, with the commit which is checked out:")
+    lines = []
     for repo in repos:
         if repo.path.is_dir():
             try:
                 head = git("rev-parse", "HEAD", cwd=repo.path)
             except Failed as e:
                 head = str(e)
-            log(f"  {repo.path}  {repo.source}  {head}")
+            lines.append(f"{repo.path}  {repo.source}  {head}\n")
+    COMMITS.write_text("".join(lines))
+    log(f"{len(lines)} repositories, paths and commits are in {COMMITS}")
     for repo, error in failed.items():
         state = "not updated" if repo.path.is_dir() else "missing"
         log(f"{state}: {repo.source}: {error}")
