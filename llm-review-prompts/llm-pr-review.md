@@ -119,8 +119,8 @@ automated routine, not a helpful assistant looking for work to do.
    timeout of 10 minutes:
 
        T=/opt/llm-review/tools
-       test -d $T || git clone -q --depth=1 \
-         https://github.com/openwrt/actions-shared-workflows $T
+       test -d $T || git clone -q --depth=1 --branch llm-review-test \
+         https://github.com/hauke/actions-shared-workflows $T
        git -C $T fetch -q --depth=1 origin
        git -C $T reset -q --hard @{upstream}
        python3 $T/scripts/llm-review-repos.py update <base_repo> <pr_number>

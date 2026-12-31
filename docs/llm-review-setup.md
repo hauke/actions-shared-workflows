@@ -219,7 +219,7 @@ first step of every session then only fetches what is new.
 
    ```sh
    #!/bin/bash
-   git clone -q --depth=1 https://github.com/openwrt/actions-shared-workflows /opt/llm-review/tools
+   git clone -q --depth=1 --branch llm-review-test https://github.com/hauke/actions-shared-workflows /opt/llm-review/tools
    python3 /opt/llm-review/tools/scripts/llm-review-repos.py setup || true
    ```
 
