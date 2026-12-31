@@ -244,6 +244,9 @@ differences:
 - **Prompt:** `llm-review-prompts/llm-pr-review.md`.
 - **Repository:** attach every repository that should be reviewed. A session
   can only post to attached repositories.
+- **Connectors:** remove all of them. The sessions use `gh api`, which acts as
+  the GitHub account linked to the claude.ai account. This has to be
+  `openwrt-ai`, the comments of any other account are not found again.
 - **Environment:** the one from above.
 
 A busy repository can get a routine, and with it an hourly limit, of its own.
