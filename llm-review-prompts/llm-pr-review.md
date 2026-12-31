@@ -98,6 +98,7 @@ you write costs their attention, so the review has to stay small:
 - One finding per comment. Don't append a second, unrelated "Separately:
   ..." paragraph — that is either its own comment or not worth posting.
 - Post nothing whose only content is agreement.
+- Add no footer or signature to anything you post.
 
 ## Input
 
@@ -220,6 +221,13 @@ automated routine, not a helpful assistant looking for work to do.
    another project — a library, a ubus service, the packaging in
    `openwrt/openwrt`, the kernel — look that code up in its repository
    from step 2 instead of relying on what you remember.
+
+   If the PR links a companion change in another OpenWrt repository,
+   fetch it in that repository's clone (`git fetch -q origin
+   pull/<number>/head`, it is in `FETCH_HEAD` then) and check that both
+   sides agree on names, types and defaults. If it is only announced,
+   look whether the clone already has it. A missing companion is not a
+   finding. Never post there.
 
    **Backport / cherry-pick PRs.** First, check whether this is a
    backport: PR title starts with `[X.Y]` (e.g. `[25.12]`), the
@@ -407,6 +415,10 @@ automated routine, not a helpful assistant looking for work to do.
        is missing from a list its siblings appear in, and you can't
        confirm from the diff whether the omission is intentional.
        Frame as a question, not an assertion.
+     - A new field or function which is missing from a place in the
+       same file where its siblings appear, such as a dump, compare or
+       free function. Ask whether it is intentional. Suggest no other
+       optional improvements.
 
      Post each one as an **inline comment anchored to the specific
      line** that demonstrates the issue — never collect them into a
