@@ -261,6 +261,11 @@ A busy repository can get a routine, and with it an hourly limit, of its own.
 
 2. Put the routine token into `routine-token` and set `routine_id` in
    `config`. The file also selects the reviewed repositories (`repos`).
+
+   The script first looks for `llm-nightly.conf` in its own directory and uses
+   that instead if it exists, which is handy for running it from a checkout.
+   `-c` selects any other file. The first line of the output names the one
+   used.
 3. Check with `llm-nightly-fire --dry-run`, then set `max_fires = 1` and review
    a single PR with `llm-nightly-fire openwrt/odhcpd`.
 4. Run it every hour, either from cron:

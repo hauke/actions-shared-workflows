@@ -1,5 +1,6 @@
 # Configuration of scripts/llm-nightly-fire.py.
-# Copy to ~/.config/llm-nightly/config and edit.
+# Copy to llm-nightly.conf next to the script or to ~/.config/llm-nightly/config
+# and edit. If both exist, only the one next to the script is used.
 #
 # Lists are separated by whitespace, newlines or commas.
 

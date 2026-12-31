@@ -24,7 +24,9 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import NamedTuple
 
-DEFAULT_CONFIG = "~/.config/llm-nightly/config"
+# The first one which exists is used, they are not merged.
+CONFIGS = [Path(__file__).resolve().with_name("llm-nightly.conf"),
+           Path("~/.config/llm-nightly/config").expanduser()]
 MAIN = "nightly"
 REPO_KEYS = {"routine_id", "routine_token_file"}
 MAIN_KEYS = REPO_KEYS | {
@@ -165,6 +167,13 @@ def error_text(e):
     return str(e)
 
 
+def find_config():
+    for path in CONFIGS:
+        if path.is_file():
+            return path
+    die(f"no config file, looked for {' and '.join(map(str, CONFIGS))}")
+
+
 class Config:
     def __init__(self, path):
         self.cp = configparser.ConfigParser(interpolation=None)
@@ -213,15 +222,17 @@ class Config:
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
-    ap.add_argument("-c", "--config", default=DEFAULT_CONFIG,
-                    help="config file (default: %(default)s)")
+    ap.add_argument("-c", "--config",
+                    help="config file (default: llm-nightly.conf next to this "
+                         "script, then ~/.config/llm-nightly/config)")
     ap.add_argument("-n", "--dry-run", action="store_true",
                     help="show what would be fired, fire nothing")
     ap.add_argument("repo", nargs="*",
                     help="only handle these configured repositories")
     args = ap.parse_args()
 
-    path = Path(args.config).expanduser()
+    path = Path(args.config).expanduser() if args.config else find_config()
+    log(f"using {path}")
     cfg = Config(path)
     if not args.dry_run:
         # Held until the process exits.
