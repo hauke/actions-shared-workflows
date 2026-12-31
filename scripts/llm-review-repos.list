@@ -72,8 +72,10 @@ openwrt/openwrt-bot-worker
 # External projects the ones above build against or talk to. The refs follow
 # the versions in openwrt.git main, update them together with the packages.
 buildbot/buildbot:v3.11.8
-https://git.netfilter.org/iptables:v1.8.10
-https://git.netfilter.org/nftables:v1.1.7
+# git.netfilter.org refuses the cloud environment. The Debian repositories have
+# the same content under these tags.
+https://salsa.debian.org/pkg-netfilter-team/pkg-iptables.git:upstream/1.8.10
+https://salsa.debian.org/pkg-netfilter-team/pkg-nftables.git:v1.1.7
 https://thekelleys.org.uk/git/dnsmasq.git:master
 json-c/json-c:json-c-0.19
 libbpf/libbpf:v1.8.0
