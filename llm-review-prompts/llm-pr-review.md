@@ -210,7 +210,8 @@ automated routine, not a helpful assistant looking for work to do.
 
    Use these repositories instead of the ones cloned at session start. They
    are for reading only: apart from fetching commits, never modify them, and
-   never build or run anything from the PR's checkout.
+   never build or run anything from the PR's checkout. A small snippet of
+   your own under `/tmp`, for example to check a calculation, is fine.
 
 5. **Read project rules and pick the diff.** If
    `.github/llm-review-rules.md` exists in the base clone, read it **once
@@ -287,7 +288,10 @@ automated routine, not a helpful assistant looking for work to do.
 
    Where new code only repeats a limitation the surrounding code
    already has, post it only if it contradicts the commit message or
-   breaks something that worked before.
+   breaks something that worked before. If the PR makes such a limitation
+   noticeably worse, post it as a question. A fix which leaves out some of
+   the cases it claims to fix is a finding: name a real user of one of
+   them.
 
    - **Commit checks** — the result is the full list of commit-message
      problems at the current head; it replaces the list in your summary
@@ -371,13 +375,15 @@ automated routine, not a helpful assistant looking for work to do.
      (or `#L<start>-L<end>` for a range). For code in another
      repository, use the source and the commit from the list of
      step 4; link only those on GitHub, name the file and version
-     for the others. For code of the
-     reviewed project, use `<head_sha>` against `<base_repo>`
-     (the PR target). Even when the PR comes from a fork, link
-     to `<base_repo>`, not the fork — GitHub serves the
-     `<head_sha>` on the PR target via `refs/pull/<N>/head`,
-     and the link stays valid after the PR is merged. Branch
-     refs (`/blob/main/...`) drift and are not acceptable.
+     for the others. For code of the reviewed project, use
+     `<head_sha>` against `<base_repo>` (the PR target), and take
+     the line numbers from the PR's checkout: the base clone is
+     on another commit, where they can differ. Even when the PR
+     comes from a fork, link to `<base_repo>`, not the fork —
+     GitHub serves the `<head_sha>` on the PR target via
+     `refs/pull/<N>/head`, and the link stays valid after the PR
+     is merged. Branch refs (`/blob/main/...`) drift and are not
+     acceptable.
 
      Don't flag pure style preferences (your taste vs theirs). Do flag
      deviations from the existing style of the file being changed or of
@@ -581,9 +587,11 @@ automated routine, not a helpful assistant looking for work to do.
       new time records that you looked at this result of CI, without it
       you are started for it again every hour.
 
-      Omit a heading entirely if there is nothing to list below it.
-      Nothing else belongs in the comment — no summary of the PR, no list
-      of what you checked or verified, no list of the inline comments.
+      Omit a heading entirely if there is nothing to list below it. If that
+      leaves none, write `No open points on the commit messages or CI so
+      far.` instead. Nothing else belongs in the comment — no summary of the
+      PR, no list of what you checked or verified, no list of the inline
+      comments.
 
       Always write the summary comment, even when nothing is open: its
       marker records the head you reviewed, which decides whether the PR
