@@ -267,6 +267,10 @@ automated routine, not a helpful assistant looking for work to do.
    also omits them. Is this intentional?"*. Don't post pure
    speculation with no evidence anchor.
 
+   Where new code only repeats a limitation the surrounding code
+   already has, post it only if it contradicts the commit message or
+   breaks something that worked before.
+
    - **Commit checks** — the result is the full list of commit-message
      problems at the current head; it replaces the list in your summary
      comment. Build it like this:
@@ -558,7 +562,10 @@ automated routine, not a helpful assistant looking for work to do.
     a thread resolved, that needs write access to the repository, so the
     reply is the whole acknowledgement.
 
-11. **End with one line** as your final output, in one of these forms:
+11. **End with the result** as your final output. If there were findings
+    you considered but did not post, list them first, one line each with
+    the reason; this is only for tuning this prompt. The last line has one
+    of these forms:
 
         PR #<pr_number>: <I> inline, <C> open commit checks, <F> CI failures, <R> replies posted
         PR #<pr_number>: up-to-date, skipped
