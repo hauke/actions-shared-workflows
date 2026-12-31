@@ -42,6 +42,10 @@ Reading, with `--paginate` and `?per_page=100` for everything that is a list:
                                                     other than github-actions
     repos/<base_repo>/actions/jobs/<id>/logs        log of a failed check run
                                                     of the app github-actions
+    repos/<base_repo>/actions/runs?per_page=30      recent CI runs of all
+                                                    branches, without
+                                                    `--paginate`
+    repos/<base_repo>/actions/runs/<id>/jobs        jobs of one of them
 
 Writing. Always write the text to a file under `/tmp` first, never put it on
 the command line:
@@ -439,39 +443,46 @@ automated routine, not a helpful assistant looking for work to do.
    Do not flag based on prior knowledge alone — model knowledge of available
    versions is often stale.
 
-8. **Explain failed CI.** Do this last before posting, so that as many
-   jobs as possible have finished. Never wait for CI. Note the time and
-   list what failed so far:
+8. **Explain failed CI.** Start this only when the review is done, so that
+   as many jobs as possible have finished. Never wait for CI. Note the time
+   and list the results so far:
 
        mkdir -p /tmp/ci/base
        date -u +%FT%TZ | tee /tmp/ci/time
-       Q='.check_runs[]
-          | select(.conclusion == "failure" or .conclusion == "timed_out")
-          | [.id, .app.slug, .name, .html_url, .completed_at] | @tsv'
+       Q='.check_runs[] | [.id, .app.slug, .name, .html_url,
+                           .completed_at, .conclusion // .status] | @tsv'
        gh api --paginate --jq "$Q" \
-         'repos/<base_repo>/commits/<head_sha>/check-runs?per_page=100' |
-         tee /tmp/ci/head.tsv
+         'repos/<base_repo>/commits/<head_sha>/check-runs?per_page=100' \
+         > /tmp/ci/all.tsv
+       cut -f 6 /tmp/ci/all.tsv | sort | uniq -c
+       grep -P '\t(failure|startup_failure|timed_out)$' /tmp/ci/all.tsv |
+         tee /tmp/ci/failed.tsv
 
-   If this prints nothing, CI is green or not done yet: skip the rest of
-   this step and don't mention CI anywhere. Otherwise find the reason of
-   every failure. In a CI update do step 4 first, you need the
-   repositories now:
+   The counts are only for the log of this session. If no failed job
+   follows them, CI is green or not done yet: skip the rest of this step
+   and don't mention CI anywhere. Otherwise find the reason of every
+   failure. In a CI update do step 4 first, you need the repositories now:
 
    a. **Get the errors.** For the app `github-actions` the id of the
       check run is also the id of the job:
 
-          awk -F'\t' '$2 == "github-actions" {print $1}' /tmp/ci/head.tsv |
+          awk -F'\t' '$2 == "github-actions" {print $1}' /tmp/ci/failed.tsv |
             head -n 40 | xargs -P 8 -I{} sh -c \
             'gh api repos/<base_repo>/actions/jobs/{}/logs > /tmp/ci/{}.log'
           for f in /tmp/ci/*.log; do
-            echo "== $f"; grep -m 3 -B 6 '##\[error\]' $f | cut -c 12-230
+            echo "== $f"
+            awk '/##\[group\]/ {g = $0} /##\[error\]/ {print g; exit}' $f |
+              cut -c 12-230
+            grep -m 3 -B 6 '##\[error\]' $f | cut -c 12-230
           done
 
-      The reason is normally in the lines before the first `##[error]`,
-      not in that line itself. If they look harmless, compare the times: a
-      long gap before the error points to a stalled download or a timeout.
-      Then read the script which was running, in its repository. For other
-      apps the reason is in `output.text`:
+      The first line of each is the last group which started before the
+      error, usually the step which failed. The reason is normally in the
+      lines before the first `##[error]`, not in that line itself. If they
+      look harmless, compare the times: a long gap before the error points
+      to a stalled download or a timeout. Then read the script which was
+      running, in its repository; `setup.sh` of the SDK jobs is in
+      `openwrt/docker`. For other apps the reason is in `output.text`:
 
           gh api repos/<base_repo>/check-runs/<id> --jq .output.text |
             grep -E '^#|❌'
@@ -482,15 +493,18 @@ automated routine, not a helpful assistant looking for work to do.
       like an artifact, belongs to that one. Where the lines from (a) do
       not explain a failure, read more of one log of the group.
 
-   c. **Find out whether the PR caused it.** Run the first call again with
-      `<base branch>` instead of `<head_sha>`, into
-      `/tmp/ci/base/head.tsv`. If a job is listed several times, the one
-      completed last counts. For each group get the log of one job from
-      there, also into `/tmp/ci/base`, and compare the errors. If they are
-      the same, the PR did not cause it. Neither did it cause runner or
-      network problems, or a failed download, unless it changes what is
-      downloaded. It did when the error is about something the PR changes.
-      If you cannot tell, say what failed and leave the cause open.
+   c. **Find out whether the PR caused it.** Run the call for the results
+      again with `<base branch>` instead of `<head_sha>`, into
+      `/tmp/ci/base/all.tsv`. If a job is listed several times, the one
+      completed last counts. If the base branch was green, but last built
+      long before the failure, look for a failed run of another PR from
+      about the same time in `actions/runs` instead. For each group get the
+      log of one failed job from there, also into `/tmp/ci/base`, and
+      compare the errors. If they are the same, the PR did not cause it.
+      Neither did it cause runner or network problems, or a failed download,
+      unless it changes what is downloaded. It did when the error is about
+      something the PR changes. If you cannot tell, say what failed and
+      leave the cause open.
 
    Every group becomes one bullet in the summary comment. If the PR caused
    it and a line in the diff is to blame, also post an inline comment
@@ -556,7 +570,9 @@ automated routine, not a helpful assistant looking for work to do.
       the author has to do. State only as fact what a log says. Mark what
       you concluded: "probably a stalled download, there was no output for
       46 minutes before the error". If no job got as far as building the
-      change, add that CI has not tested it yet. Leave out a failed commit
+      change, add that CI has not tested it yet. If somebody already named
+      the reason or asked for a rerun in the conversation, one sentence is
+      enough: only add what is missing there. Leave out a failed commit
       message check which a commit bullet already covers. Build this list
       from scratch every time, carry nothing over.
 

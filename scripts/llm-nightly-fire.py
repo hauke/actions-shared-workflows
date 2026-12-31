@@ -43,7 +43,7 @@ CI_HEADING = "## CI failures"
 
 # States of check runs in GraphQL.
 CI_RUNNING = {"IN_PROGRESS", "PENDING", "QUEUED", "WAITING"}
-CI_FAILED = {"FAILURE", "TIMED_OUT"}
+CI_FAILED = {"FAILURE", "STARTUP_FAILURE", "TIMED_OUT"}
 
 # What a session is started for, the most important first.
 KINDS = ["first review", "re-review", "CI update"]
