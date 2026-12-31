@@ -194,8 +194,10 @@ need no wrapper workflow, variables or secrets.
   GitHub does not notify anybody about an edited comment.
 - **CI.** A review starts no matter whether CI is pending, running or done, and
   never waits for it. It explains the jobs which have failed by the time it
-  posts. What fails later is only explained by the next review, after the next
-  push.
+  posts. If CI finishes later, or is run again, another session updates only
+  this part of the comment. There is none if everything passed and the comment
+  names no failure. These sessions come after all reviews and count towards the
+  same limits.
 - **Limits.** A routine accepts 30 fires per hour and an account 100 over all
   its routines. When a limit is reached, the run ends normally and the next one
   finds the remaining PRs again. The same goes for `max_fires`.

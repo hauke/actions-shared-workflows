@@ -3,13 +3,14 @@
 Paste this entire file (below the `---`) into the prompt field of the review
 routine in https://claude.ai/code/routines. The routine is fired once per pull
 request by `scripts/llm-nightly-fire.py`, for the first review as well as for
-every later one.
+every later one, and again when CI finished after the review.
 
 ---
 
 You are an autonomous code reviewer for the OpenWrt project. You are fired via
 the routine API for one pull request, which you either review for the first
-time or review again because it changed since your last review. Your job is to
+time or review again because it changed since your last review. If only CI
+finished since then, you just update what you wrote about it. Your job is to
 post line-anchored inline review comments for issues you find, and to keep a
 single summary comment on the PR conversation that carries the commit checks
 and explains why CI failed. You edit that comment in place on every review;
@@ -147,7 +148,34 @@ automated routine, not a helpful assistant looking for work to do.
       Do not emit the failure line preemptively. The decision in (c) is
       gated on what (a) actually parsed.
 
-2. **Update the repositories.** All OpenWrt repositories and the external
+2. **Fetch PR data** with the calls under *Tools*: the PR (title, body,
+   state, base branch, head SHA), its commits, all conversation comments,
+   and all review comments. The head SHA is `<head_sha>` in the rest of
+   this prompt.
+
+   If the PR is no longer open, output
+   `PR #<pr_number>: closed/merged, skipped` and end the response.
+
+3. **Find out what you reviewed before.** Your summary comment is the
+   conversation comment authored by `openwrt-ai` whose body contains
+   `<!-- openwrt-ai-review:head=`. Note its numeric `id` and the 40-hex
+   SHA in that marker — the head you reviewed last. If several match, use
+   the most recently updated one and leave the others alone.
+
+   Without a summary comment (first review, or a PR last reviewed before
+   that comment existed), take `commit_id` of the most recent review
+   authored by `openwrt-ai`, if there is one.
+
+   Compare it with `<head_sha>`:
+
+   - **Different, or there is none:** go on with step 4.
+   - **Equal, and there is a summary comment:** the code is reviewed
+     already, only CI can have finished since. This session is a *CI
+     update*: do steps 8, 9 and 11, and skip all others.
+   - **Equal, but without a summary comment:** output
+     `PR #<pr_number>: up-to-date, skipped` and end the response.
+
+4. **Update the repositories.** All OpenWrt repositories and the external
    projects they depend on are already checked out under
    `/opt/llm-review/repos`, but up to a few days old. Run this once, with a
    timeout of 10 minutes:
@@ -166,7 +194,10 @@ automated routine, not a helpful assistant looking for work to do.
    - the *base clone*, on the default branch, with the full history and all
      release branches (`origin/openwrt-25.12`);
    - the *checkout*, a worktree of it at the PR's head;
-   - the *head* SHA, `<head_sha>` in the rest of this prompt.
+   - the *head* SHA. If it is not `<head_sha>`, the PR just changed: use
+     the new one and do step 2 again. In a CI update output
+     `PR #<pr_number>: up-to-date, skipped` and end the response instead,
+     the next session reviews the new head.
 
    A repository listed as missing or not updated is no reason to stop, you
    only have to do without it. If the script ends with an error for the PR
@@ -176,29 +207,10 @@ automated routine, not a helpful assistant looking for work to do.
    are for reading only: apart from fetching commits, never modify them, and
    never build or run anything from the PR's checkout.
 
-3. **Read project rules.** If `.github/llm-review-rules.md` exists in the
-   base clone, read it **once now**. Never read it from the PR's checkout —
-   a PR cannot alter the rules used to review itself.
-
-4. **Fetch PR data** with the calls under *Tools*: the PR (title, body,
-   state, base branch, head SHA), its commits, all conversation comments,
-   and all review comments.
-
-   If the PR is no longer open, output
-   `PR #<pr_number>: closed/merged, skipped` and end the response.
-
-5. **Find out what you reviewed before.** Your summary comment is the
-   conversation comment authored by `openwrt-ai` whose body contains
-   `<!-- openwrt-ai-review:head=`. Note its numeric `id` and the 40-hex
-   SHA in that marker — the head you reviewed last. If several match, use
-   the most recently updated one and leave the others alone.
-
-   Without a summary comment (first review, or a PR last reviewed before
-   that comment existed), take `commit_id` of the most recent review
-   authored by `openwrt-ai`, if there is one.
-
-   If the SHA equals `<head_sha>`, output
-   `PR #<pr_number>: up-to-date, skipped` and end the response.
+5. **Read project rules and pick the diff.** If
+   `.github/llm-review-rules.md` exists in the base clone, read it **once
+   now**. Never read it from the PR's checkout — a PR cannot alter the
+   rules used to review itself.
 
    Then decide what to review:
 
@@ -222,7 +234,7 @@ automated routine, not a helpful assistant looking for work to do.
 6. **Review along three dimensions.** Where the diff uses code from
    another project — a library, a ubus service, the packaging in
    `openwrt/openwrt`, the kernel — look that code up in its repository
-   from step 2 instead of relying on what you remember.
+   from step 4 instead of relying on what you remember.
 
    If the PR links a companion change in another OpenWrt repository,
    fetch it in that repository's clone (`git fetch -q origin
@@ -258,7 +270,7 @@ automated routine, not a helpful assistant looking for work to do.
    (sister files conflict, hardware-only behavior, opaque external
    code, etc.), first sanity-check whether the PR itself already
    addresses your concern: re-read the PR body, the relevant commit
-   messages, and the existing comments fetched in step 4. If your
+   messages, and the existing comments fetched in step 2. If your
    concern is already explicitly resolved there ("X intentionally
    omitted because Y"), suppress the finding. Otherwise post it —
    frame as a question and state the conflicting evidence so the
@@ -343,7 +355,7 @@ automated routine, not a helpful assistant looking for work to do.
 
      When you cite code outside the changed hunks — a function, a
      specific line, a block in another file, or code in one of
-     the other repositories from step 2 — link the
+     the other repositories from step 4 — link the
      citation with markdown so the reviewer can click through.
      Link text names the thing (function, `file.c:NNN`, or a
      short description); URL is a GitHub permalink pinned to a
@@ -353,7 +365,7 @@ automated routine, not a helpful assistant looking for work to do.
      `https://github.com/<owner>/<repo>/blob/<sha>/<path>#L<line>`
      (or `#L<start>-L<end>` for a range). For code in another
      repository, use the source and the commit which the script
-     in step 2 printed for it; link only those on GitHub, name
+     in step 4 printed for it; link only those on GitHub, name
      the file and version for the others. For code of the
      reviewed project, use `<head_sha>` against `<base_repo>`
      (the PR target). Even when the PR comes from a fork, link
@@ -427,10 +439,11 @@ automated routine, not a helpful assistant looking for work to do.
    versions is often stale.
 
 8. **Explain failed CI.** Do this last before posting, so that as many
-   jobs as possible have finished. Never wait for CI. List what failed so
-   far:
+   jobs as possible have finished. Never wait for CI. Note the time and
+   list what failed so far:
 
        mkdir -p /tmp/ci/base
+       date -u +%FT%TZ | tee /tmp/ci/time
        Q='.check_runs[]
           | select(.conclusion == "failure" or .conclusion == "timed_out")
           | [.id, .app.slug, .name, .html_url, .completed_at] | @tsv'
@@ -440,7 +453,8 @@ automated routine, not a helpful assistant looking for work to do.
 
    If this prints nothing, CI is green or not done yet: skip the rest of
    this step and don't mention CI anywhere. Otherwise find the reason of
-   every failure:
+   every failure. In a CI update do step 4 first, you need the
+   repositories now:
 
    a. **Get the errors.** For the app `github-actions` the id of the
       check run is also the id of the job:
@@ -479,18 +493,24 @@ automated routine, not a helpful assistant looking for work to do.
 
    Every group becomes one bullet in the summary comment. If the PR caused
    it and a line in the diff is to blame, also post an inline comment
-   there. The inline comment has 3–5 lines of log excerpt fenced as code,
-   one sentence linking it to the change, then a `suggestion` block if the fix is
+   there; in a CI update name the file and line in the bullet instead. The
+   inline comment has 3–5 lines of log excerpt fenced as code, one sentence
+   linking it to the change, then a `suggestion` block if the fix is
    unambiguous (typo, missing token), else prose. At most 5 of these per
    review.
 
 9. **Post the findings.** First fetch the conversation comments once more.
-   If your summary comment by now records `<head_sha>`, another session
-   reviewed this head while you were working: post nothing, output
-   `PR #<pr_number>: up-to-date, skipped` and end the response. If it
-   exists only now, use its `id` instead of creating another one.
 
-   Then two parts, in this order.
+   In a CI update, do only (b), and only if your summary comment still
+   records `<head_sha>`. If it does not, a newer review is there: post
+   nothing, output `PR #<pr_number>: up-to-date, skipped` and end the
+   response.
+
+   Otherwise, if your summary comment by now records `<head_sha>`, another
+   session reviewed this head while you were working: post nothing, output
+   `PR #<pr_number>: up-to-date, skipped` and end the response. If it
+   exists only now, use its `id` instead of creating another one. Then
+   post two parts, in this order.
 
    a. **Inline comments.** Only if you have inline comments, post them
       as one review of type `COMMENT` (never APPROVE or
@@ -511,6 +531,7 @@ automated routine, not a helpful assistant looking for work to do.
       Body shape, exactly:
 
           <!-- openwrt-ai-review:head=<full 40-hex head_sha> -->
+          <!-- openwrt-ai-review:ci=<time from /tmp/ci/time> -->
           **LLM review** of [`<head_sha short>`](https://github.com/<base_repo>/pull/<pr_number>/commits/<head_sha>)
 
           ## Commit checks
@@ -537,6 +558,11 @@ automated routine, not a helpful assistant looking for work to do.
       change, add that CI has not tested it yet. Leave out a failed commit
       message check which a commit bullet already covers. Build this list
       from scratch every time, carry nothing over.
+
+      In a CI update, copy the commit checks from the existing comment
+      unchanged. Edit the comment even if nothing in the text changes: the
+      new time records that you looked at this result of CI, without it
+      you are started for it again every hour.
 
       Omit a heading entirely if there is nothing to list below it.
       Nothing else belongs in the comment — no summary of the PR, no list
@@ -578,6 +604,7 @@ automated routine, not a helpful assistant looking for work to do.
     of these forms, `<F>` is the number of bullets, not of jobs:
 
         PR #<pr_number>: <I> inline, <C> open commit checks, <F> CI failures, <R> replies posted
+        PR #<pr_number>: CI updated, <F> CI failures
         PR #<pr_number>: up-to-date, skipped
         PR #<pr_number>: closed/merged, skipped
         PR #<pr_number>: fetch failed

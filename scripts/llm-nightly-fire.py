@@ -2,9 +2,9 @@
 """Fire the LLM review routine for the pull requests which need a review.
 
 Looks through the repositories named in a config file and starts one session
-per pull request whose head the bot has not reviewed yet. Meant to run every
-hour from cron or a systemd timer, what one run leaves over is found again by
-the next one.
+per pull request whose head the bot has not reviewed yet, or where CI finished
+with failures after the review. Meant to run every hour from cron or a systemd
+timer, what one run leaves over is found again by the next one.
 
 See scripts/llm-nightly.conf.example for the configuration and
 docs/llm-review-setup.md for the setup.
@@ -35,8 +35,19 @@ MAIN_KEYS = REPO_KEYS | {
 
 REPO_RE = re.compile(r"[\w.-]+/[\w.-]+")
 # The review routine keeps one comment per pull request and records the commit
-# it reviewed in there, see llm-review-prompts/llm-pr-review.md.
-MARKER_RE = re.compile(r"<!-- openwrt-ai-review:head=([0-9a-f]{40}) -->")
+# it reviewed and when it looked at CI in there, together with the failures it
+# found, see llm-review-prompts/llm-pr-review.md.
+HEAD_RE = re.compile(r"<!-- openwrt-ai-review:head=([0-9a-f]{40}) -->")
+CI_RE = re.compile(r"<!-- openwrt-ai-review:ci=([0-9-]+T[0-9:]+Z) -->")
+CI_HEADING = "## CI failures"
+
+# States of check runs in GraphQL.
+CI_RUNNING = {"IN_PROGRESS", "PENDING", "QUEUED", "WAITING"}
+CI_FAILED = {"FAILURE", "TIMED_OUT"}
+
+# What a session is started for, the most important first.
+KINDS = ["first review", "re-review", "CI update"]
+FIRST_REVIEW, RE_REVIEW, CI_UPDATE = range(3)
 
 # The 100 most recently updated open PRs of a repository. The bot edits its
 # comment on every review, so sorting by update keeps it in view.
@@ -49,7 +60,12 @@ query($owner: String!, $name: String!, $bot: String!) {
         number updatedAt headRefOid
         reviews(last: 1, author: $bot) { nodes { commit { oid } } }
         comments(first: 100, orderBy: {field: UPDATED_AT, direction: DESC}) {
-          nodes { author { login } body }
+          nodes { author { login } body updatedAt }
+        }
+        commits(last: 1) {
+          nodes { commit { statusCheckRollup { contexts {
+            checkRunCountsByState { state count }
+          } } } }
         }
       }
     }
@@ -61,11 +77,10 @@ class PullRequest(NamedTuple):
     repo: str
     number: int
     updated: str
-    new: bool  # the bot has not reviewed it at all
+    kind: int  # index into KINDS
 
     def __str__(self):
-        kind = "first review" if self.new else "re-review"
-        return f"{self.repo}#{self.number} ({kind})"
+        return f"{self.repo}#{self.number} ({KINDS[self.kind]})"
 
 
 def log(msg):
@@ -100,9 +115,10 @@ def github_token(path):
         die("no GitHub token: set github_token_file in the config")
 
 
-def post(url, body, headers):
+def request(url, headers, body=None):
+    """GET, or POST if there is a body."""
     req = urllib.request.Request(
-        url, data=json.dumps(body).encode(), method="POST",
+        url, data=None if body is None else json.dumps(body).encode(),
         headers={"Content-Type": "application/json",
                  "User-Agent": "llm-nightly-fire", **headers})
     with urllib.request.urlopen(req, timeout=60) as resp:
@@ -110,54 +126,103 @@ def post(url, body, headers):
 
 
 def graphql(token, query, **variables):
-    return post("https://api.github.com/graphql",
-                {"query": query, "variables": variables},
-                {"Authorization": f"Bearer {token}"})
+    return request("https://api.github.com/graphql",
+                   {"Authorization": f"Bearer {token}"},
+                   {"query": query, "variables": variables})
 
 
-def last_reviewed(pr, bot):
-    """The commit the bot reviewed last, or None if it never did."""
+def summary_comment(pr, bot):
+    """The comment the bot keeps on a pull request, or None."""
     for comment in pr["comments"]["nodes"]:
-        if (comment["author"] or {}).get("login") == bot:
-            marker = MARKER_RE.search(comment["body"])
-            if marker:
-                return marker[1]
+        if ((comment["author"] or {}).get("login") == bot
+                and HEAD_RE.search(comment["body"])):
+            return comment
+    return None
+
+
+def last_reviewed(pr, comment):
+    """The commit the bot reviewed last, or None if it never did."""
+    if comment:
+        return HEAD_RE.search(comment["body"])[1]
     # Last reviewed before the bot started to keep that comment.
     for review in pr["reviews"]["nodes"]:
         return (review["commit"] or {}).get("oid", "")
     return None
 
 
+def last_check(token, repo, sha):
+    """When the last check run of a commit completed, "" without any."""
+    last = ""
+    page = 1
+    while True:
+        runs = request(
+            f"https://api.github.com/repos/{repo}/commits/{sha}/check-runs"
+            f"?per_page=100&page={page}",
+            {"Authorization": f"Bearer {token}"})["check_runs"]
+        last = max([last] + [run["completed_at"] or "" for run in runs])
+        if len(runs) < 100:
+            return last
+        page += 1
+
+
+def ci_outdated(token, repo, pr, comment):
+    """Whether CI finished after the bot wrote about it in its comment.
+
+    Only counts if there is something to explain, or an explanation to drop.
+    """
+    states = set()
+    for node in pr["commits"]["nodes"]:
+        rollup = node["commit"]["statusCheckRollup"] or {"contexts": {}}
+        for check in rollup["contexts"].get("checkRunCountsByState") or []:
+            if check["count"]:
+                states.add(check["state"])
+    if not states or states & CI_RUNNING:
+        return False
+    if not states & CI_FAILED and CI_HEADING not in comment["body"]:
+        return False
+    # Comments written before the prompt recorded the time have no marker.
+    seen = CI_RE.search(comment["body"])
+    seen = seen[1] if seen else comment["updatedAt"]
+    return last_check(token, repo, pr["headRefOid"]) > seen
+
+
 def prs_needing_review(token, repo, bot):
-    """The pull requests whose head the bot has not reviewed."""
+    """The pull requests to start a session for."""
     owner, name = repo.split("/")
     reply = graphql(token, PR_QUERY, owner=owner, name=name, bot=bot)
     if reply.get("errors"):
         raise RuntimeError(reply["errors"][0]["message"])
     pending = []
     for pr in reply["data"]["repository"]["pullRequests"]["nodes"]:
-        reviewed = last_reviewed(pr, bot)
-        if reviewed != pr["headRefOid"]:
-            pending.append(PullRequest(repo, pr["number"], pr["updatedAt"],
-                                       reviewed is None))
+        comment = summary_comment(pr, bot)
+        reviewed = last_reviewed(pr, comment)
+        if reviewed is None:
+            kind = FIRST_REVIEW
+        elif reviewed != pr["headRefOid"]:
+            kind = RE_REVIEW
+        elif comment and ci_outdated(token, repo, pr, comment):
+            kind = CI_UPDATE
+        else:
+            continue
+        pending.append(PullRequest(repo, pr["number"], pr["updatedAt"], kind))
     return pending
 
 
 def review_order(prs):
-    """First the never reviewed ones, each group by most recent activity."""
+    """By kind, the ones of the same kind by most recent activity."""
     return sorted(sorted(prs, key=lambda pr: pr.updated, reverse=True),
-                  key=lambda pr: not pr.new)
+                  key=lambda pr: pr.kind)
 
 
 def fire(routine_id, token, pr):
     """Start one session and return its URL. Never retried: not idempotent."""
     text = f"mode=pr-review\nbase_repo={pr.repo}\npr_number={pr.number}"
-    return post(
+    return request(
         f"https://api.anthropic.com/v1/claude_code/routines/{routine_id}/fire",
-        {"text": text},
         {"Authorization": f"Bearer {token}",
          "anthropic-beta": "experimental-cc-routine-2026-04-01",
          "anthropic-version": "2023-06-01"},
+        {"text": text},
     ).get("claude_code_session_url", "")
 
 
@@ -282,9 +347,9 @@ def main():
             failed = True
         else:
             pending += result
-    new = sum(pr.new for pr in pending)
-    log(f"{len(pending)} PRs to review: {new} for the first time, "
-        f"{len(pending) - new} again")
+    count = [sum(pr.kind == kind for pr in pending) for kind in range(3)]
+    log(f"{len(pending)} PRs: {count[FIRST_REVIEW]} to review for the first "
+        f"time, {count[RE_REVIEW]} again, {count[CI_UPDATE]} CI updates")
 
     fired = 0
     left = 0

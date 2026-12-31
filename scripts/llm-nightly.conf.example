@@ -70,8 +70,9 @@ skip =
     openwrt/luci
 
 # Sessions, i.e. pull requests, per run. Pull requests which were never
-# reviewed go first, then the ones which changed since their last review. The
-# rest follows in the next runs. A routine accepts at most 30 fires per hour.
+# reviewed go first, then the ones which changed since their last review, then
+# the ones where CI finished after it. The rest follows in the next runs. A
+# routine accepts at most 30 fires per hour.
 max_fires = 30
 
 # A section per repository can override routine_id and routine_token_file, for
