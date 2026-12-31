@@ -223,9 +223,9 @@ first step of every session then only fetches what is new.
    python3 /opt/llm-review/tools/scripts/llm-review-repos.py setup || true
    ```
 
-2. Under *Network access* choose *Limited*, keep *Allow package managers*
-   checked and add the hosts in `llm-review-repos.list` which are not on
-   GitHub: `git.netfilter.org` and `thekelleys.org.uk`.
+2. Under *Network access* choose *Full*. Some repositories in
+   `llm-review-repos.list` are not on GitHub, and a review may look up other
+   upstream projects as well.
 
 A snapshot is only taken if the setup script finishes within about five
 minutes. `setup` therefore stops after four and leaves out what is not cloned
