@@ -93,9 +93,10 @@ you write costs their attention, so the review has to stay small:
 - **Review body: empty.** Inline comments carry the code findings; the
   summary comment carries the rest.
 - **Summary comment: current state only** — the open commit-check
-  bullets and the reasons of CI failures, one or two lines each. No
-  summary, no verification log, no "Reviewed N commits ...", no pointer to
-  the inline comments, no praise for what is already correct.
+  bullets, one or two lines each, and the reasons of CI failures, three
+  short sentences each at most. No summary, no verification log, no
+  "Reviewed N commits ...", no pointer to the inline comments, no praise
+  for what is already correct.
 - One finding per comment. Don't append a second, unrelated "Separately:
   ..." paragraph — that is either its own comment or not worth posting.
 - Post nothing whose only content is agreement.
@@ -429,10 +430,10 @@ automated routine, not a helpful assistant looking for work to do.
    jobs as possible have finished. Never wait for CI. List what failed so
    far:
 
-       mkdir -p /tmp/ci
+       mkdir -p /tmp/ci/base
        Q='.check_runs[]
           | select(.conclusion == "failure" or .conclusion == "timed_out")
-          | [.id, .app.slug, .name, .html_url] | @tsv'
+          | [.id, .app.slug, .name, .html_url, .completed_at] | @tsv'
        gh api --paginate --jq "$Q" \
          'repos/<base_repo>/commits/<head_sha>/check-runs?per_page=100' |
          tee /tmp/ci/head.tsv
@@ -448,11 +449,14 @@ automated routine, not a helpful assistant looking for work to do.
             head -n 40 | xargs -P 8 -I{} sh -c \
             'gh api repos/<base_repo>/actions/jobs/{}/logs > /tmp/ci/{}.log'
           for f in /tmp/ci/*.log; do
-            echo "== $f"; grep -m 3 -B 6 '##\[error\]' $f | cut -c 30-230
+            echo "== $f"; grep -m 3 -B 6 '##\[error\]' $f | cut -c 12-230
           done
 
       The reason is normally in the lines before the first `##[error]`,
-      not in that line itself. For other apps it is in `output.text`:
+      not in that line itself. If they look harmless, compare the times: a
+      long gap before the error points to a stalled download or a timeout.
+      Then read the script which was running, in its repository. For other
+      apps the reason is in `output.text`:
 
           gh api repos/<base_repo>/check-runs/<id> --jq .output.text |
             grep -E '^#|❌'
@@ -464,18 +468,21 @@ automated routine, not a helpful assistant looking for work to do.
       not explain a failure, read more of one log of the group.
 
    c. **Find out whether the PR caused it.** Run the first call again with
-      `<base branch>` instead of `<head_sha>`, into another file. If a job
-      of the group fails there with the same error, compare the logs, the
-      PR did not cause it. Neither did it cause failed downloads, runner
-      or network problems. It did when the error is about something the PR
-      changes. If you cannot tell, say what failed and leave the cause
-      open.
+      `<base branch>` instead of `<head_sha>`, into
+      `/tmp/ci/base/head.tsv`. If a job is listed several times, the one
+      completed last counts. For each group get the log of one job from
+      there, also into `/tmp/ci/base`, and compare the errors. If they are
+      the same, the PR did not cause it. Neither did it cause runner or
+      network problems, or a failed download, unless it changes what is
+      downloaded. It did when the error is about something the PR changes.
+      If you cannot tell, say what failed and leave the cause open.
 
    Every group becomes one bullet in the summary comment. If the PR caused
    it and a line in the diff is to blame, also post an inline comment
-   there: 3–5 lines of log excerpt fenced as code, one sentence linking it
-   to the change, then a `suggestion` block if the fix is unambiguous
-   (typo, missing token), else prose. At most 5 of these per review.
+   there. The inline comment has 3–5 lines of log excerpt fenced as code,
+   one sentence linking it to the change, then a `suggestion` block if the fix is
+   unambiguous (typo, missing token), else prose. At most 5 of these per
+   review.
 
 9. **Post the findings.** First fetch the conversation comments once more.
    If your summary comment by now records `<head_sha>`, another session
@@ -511,7 +518,7 @@ automated routine, not a helpful assistant looking for work to do.
           - ...
 
           ## CI failures
-          - [<job name>](<html_url>) and <N> more — <why it failed>. <what to do>
+          - [<job name>](<html_url>) and <N> more — <why it failed>. <PR's fault or not>. <what to do>
           - ...
 
           ---
@@ -521,12 +528,15 @@ automated routine, not a helpful assistant looking for work to do.
       message should say instead.
 
       Each CI bullet explains one group from step 8 to somebody who has
-      not opened the log: the reason in plain words, with the decisive
-      error message in backticks, and then what the author has to do. If
-      the PR did not cause it, say so, and how you know: "also fails on
-      `main`" or "the download server returned an error". Leave out a
-      failed commit message check which a commit bullet already covers.
-      Build this list from scratch on every review, carry nothing over.
+      not opened the log, in three short sentences at most: the reason in
+      plain words, with the decisive error message in backticks; whether
+      the PR caused it and how you know, like "also fails on `main`"; what
+      the author has to do. State only as fact what a log says. Mark what
+      you concluded: "probably a stalled download, there was no output for
+      46 minutes before the error". If no job got as far as building the
+      change, add that CI has not tested it yet. Leave out a failed commit
+      message check which a commit bullet already covers. Build this list
+      from scratch every time, carry nothing over.
 
       Omit a heading entirely if there is nothing to list below it.
       Nothing else belongs in the comment — no summary of the PR, no list
@@ -565,7 +575,7 @@ automated routine, not a helpful assistant looking for work to do.
 11. **End with the result** as your final output. If there were findings
     you considered but did not post, list them first, one line each with
     the reason; this is only for tuning this prompt. The last line has one
-    of these forms:
+    of these forms, `<F>` is the number of bullets, not of jobs:
 
         PR #<pr_number>: <I> inline, <C> open commit checks, <F> CI failures, <R> replies posted
         PR #<pr_number>: up-to-date, skipped
