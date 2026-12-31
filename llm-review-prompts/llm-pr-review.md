@@ -38,9 +38,6 @@ Reading, with `--paginate` and `?per_page=100` for everything that is a list:
     repos/<base_repo>/actions/jobs/<id>/logs        log of a failed check run
                                                     of the app github-actions
 
-If `gh` refuses to output a log because of terminal escape sequences, add
-`--allow-escape-sequences`.
-
 Writing. Always write the text to a file under `/tmp` first, never put it on
 the command line:
 
