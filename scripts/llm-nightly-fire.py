@@ -45,6 +45,9 @@ CI_HEADING = "## CI failures"
 # States of check runs in GraphQL.
 CI_RUNNING = {"IN_PROGRESS", "PENDING", "QUEUED", "WAITING"}
 CI_FAILED = {"FAILURE", "STARTUP_FAILURE", "TIMED_OUT"}
+# The app of openwrt[bot]. It repeats its formality checks after every comment,
+# also after the one of the review, which does not explain them anyway.
+FORMALITY_APP = "openwrt"
 
 # What a session is started for, the most important first.
 KINDS = ["first review", "re-review", "CI update"]
@@ -184,18 +187,22 @@ def last_reviewed(pr, comment):
     return None
 
 
-def last_check(token, repo, sha):
-    """When the last check run of a commit completed, "" without any."""
+def ci_result(token, repo, sha):
+    """When the last check run of a commit completed, and whether any failed."""
     last = ""
+    failed = False
     page = 1
     while True:
         runs = request(
             f"https://api.github.com/repos/{repo}/commits/{sha}/check-runs"
             f"?per_page=100&page={page}",
             {"Authorization": f"Bearer {token}"})["check_runs"]
-        last = max([last] + [run["completed_at"] or "" for run in runs])
+        for run in runs:
+            if (run["app"] or {}).get("slug") != FORMALITY_APP:
+                last = max(last, run["completed_at"] or "")
+                failed |= (run["conclusion"] or "").upper() in CI_FAILED
         if len(runs) < 100:
-            return last
+            return last, failed
         page += 1
 
 
@@ -212,12 +219,14 @@ def ci_outdated(token, repo, pr, comment):
                 states.add(check["state"])
     if not states or states & CI_RUNNING:
         return False
-    if not states & CI_FAILED and CI_HEADING not in comment["body"]:
+    explained = CI_HEADING in comment["body"]
+    if not states & CI_FAILED and not explained:
         return False
     # Comments written before the prompt recorded the time have no marker.
     seen = CI_RE.search(comment["body"])
     seen = seen[1] if seen else comment["updatedAt"]
-    return last_check(token, repo, pr["headRefOid"]) > seen
+    last, failed = ci_result(token, repo, pr["headRefOid"])
+    return last > seen and (failed or explained)
 
 
 def prs_needing_review(token, repo, bot):
