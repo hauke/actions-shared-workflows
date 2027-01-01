@@ -213,7 +213,7 @@ need no wrapper workflow, variables or secrets.
 | `llm-review-prompts/llm-pr-review.md` | Prompt of the routine                                  |
 | `llm-review-prompts/rules-c-projects.md` | Rules for C projects without rules of their own     |
 | `scripts/llm-review-repos.list`     | Repositories checked out in every session                |
-| `scripts/llm-review-repos.py`       | Clones and updates them, runs in the cloud environment   |
+| `scripts/llm-review-repos.py`       | Clones and updates them and applies the kernel patches of OpenWrt, runs in the cloud environment |
 
 The sessions load the last three from the `main` branch of this repository, so a
 change to them takes effect with the next session after it is merged.

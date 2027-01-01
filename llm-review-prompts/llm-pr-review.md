@@ -310,6 +310,20 @@ looking for work to do.
    checkout only for the line numbers of your comments. Conflicts are marked
    in the files. Don't report them, GitHub shows them itself.
 
+   If the PR changes kernel patches or `files*` directories below
+   `target/linux/`, put together the resulting source, with a timeout of 10
+   minutes:
+
+       python3 /opt/llm-review/tools/scripts/llm-review-repos.py kernel \
+         <base_repo> <pr_number> <base branch>
+
+   It applies all patches of OpenWrt to the files they touch, `before` and
+   `after` the merge of the PR, and prints both directories for every target.
+   Start with `diff -ruN <before> <after>`, and review the whole functions in
+   `after`, not only the hunks of the patch. Files which no patch touches are
+   only in the Linux repository of step 4. A patch which "does not apply" is a
+   finding.
+
    Compare your findings with all existing review threads, including
    outdated ones and those of other reviewers and bots. Don't repeat a
    point which was already made. But if the author says a request of a
