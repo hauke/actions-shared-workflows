@@ -751,7 +751,7 @@ looking for work to do.
 
           <!-- openwrt-ai-review:head=<full 40-hex head_sha> -->
           <!-- openwrt-ai-review:ci=<time from /tmp/ci/time> -->
-          **LLM review** of [`<head_sha short>`](https://github.com/<base_repo>/pull/<pr_number>/commits/<head_sha>)
+          **LLM review** of [`<head_sha short>`](https://github.com/<base_repo>/commit/<head_sha>)
 
           ## Commit checks
           - `<oid_short>` "<commit subject>" — <what's wrong>
