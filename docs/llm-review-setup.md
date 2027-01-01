@@ -189,9 +189,9 @@ need no wrapper workflow, variables or secrets.
 
 - **Which PRs.** All open PRs whose head the bot has not reviewed. PRs without
   any review go first, over all repositories, then the ones which changed since
-  their last review. The latter have to wait until the last push is an hour
-  ago, because authors often push several times in a row. Only the 100 most
-  recently updated PRs of a repository are looked at.
+  their last review. Only the 100 most recently updated PRs of a repository are
+  looked at. Weblate pushes every few minutes while somebody translates, so its
+  PRs are only reviewed again when the last push is an hour ago.
 - **What is posted.** New findings on the code are posted as a review with
   inline comments. Everything else is in one comment per PR, which the bot
   edits on every review. It names the reviewed commit, lists the

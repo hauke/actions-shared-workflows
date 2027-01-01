@@ -53,8 +53,9 @@ FORMALITY_APP = "openwrt"
 KINDS = ["first review", "re-review", "CI update"]
 FIRST_REVIEW, RE_REVIEW, CI_UPDATE = range(3)
 
-# Many authors push several times in a row, and Weblate does it for hours. Wait
-# until the last push is this many seconds ago before reviewing a PR again.
+# Weblate pushes every few minutes for hours while somebody translates. Wait until
+# its last push is this many seconds ago before reviewing its PR again.
+WEBLATE_USER = "weblate"
 SETTLE = 3600
 
 # The 100 most recently updated open PRs of a repository are looked at. GitHub
@@ -72,7 +73,7 @@ query($owner: String!, $name: String!, $bot: String!, $count: Int!,
                  orderBy: {field: UPDATED_AT, direction: DESC}) {
       pageInfo { hasNextPage endCursor }
       nodes {
-        number updatedAt headRefOid
+        number updatedAt headRefOid author { login }
         reviews(last: 1, author: $bot) { nodes { commit { oid } } }
         comments(first: 100, orderBy: {field: UPDATED_AT, direction: DESC}) {
           nodes { author { login } body updatedAt }
@@ -96,7 +97,7 @@ class PullRequest(NamedTuple):
     number: int
     updated: str
     kind: int  # index into KINDS
-    settling: bool  # was just pushed, wait with the next review
+    settling: bool  # Weblate is still pushing, wait with the next review
 
     def __str__(self):
         return f"{self.repo}#{self.number} ({KINDS[self.kind]})"
@@ -195,12 +196,15 @@ def last_reviewed(pr, comment):
     return None
 
 
-def just_pushed(pr):
-    """Whether the last push is less than SETTLE seconds ago.
+def settling(pr):
+    """Whether this is a PR of Weblate, pushed less than SETTLE seconds ago.
 
     GitHub only tells the time of a force-push. For any other push use the one
     of the commit, which can be older.
     """
+    if (pr["author"] or {}).get("login") != WEBLATE_USER:
+        return False
+
     def timestamp(seconds):
         return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(seconds))
 
@@ -268,7 +272,7 @@ def prs_needing_review(token, repo, bot):
         else:
             continue
         pending.append(PullRequest(repo, pr["number"], pr["updatedAt"], kind,
-                                   kind == RE_REVIEW and just_pushed(pr)))
+                                   kind == RE_REVIEW and settling(pr)))
     return pending
 
 
@@ -413,14 +417,14 @@ def main():
             failed = True
         else:
             pending += result
-    settling = [pr for pr in pending if pr.settling]
+    waiting = [pr for pr in pending if pr.settling]
     pending = [pr for pr in pending if not pr.settling]
     count = [sum(pr.kind == kind for pr in pending) for kind in range(3)]
     log(f"{len(pending)} PRs: {count[FIRST_REVIEW]} to review for the first "
         f"time, {count[RE_REVIEW]} again, {count[CI_UPDATE]} CI updates")
-    if settling:
-        log(f"{len(settling)} more were just pushed and have to wait: "
-            + ", ".join(f"{pr.repo}#{pr.number}" for pr in settling))
+    if waiting:
+        log("Weblate is still pushing, left for a later run: "
+            + ", ".join(f"{pr.repo}#{pr.number}" for pr in waiting))
 
     fired = 0
     left = 0
