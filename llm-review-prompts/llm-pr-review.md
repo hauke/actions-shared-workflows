@@ -373,13 +373,21 @@ automated routine, not a helpful assistant looking for work to do.
            match the files touched
          - template / "wip" commit messages, no description between
            subject and trailers, or no `Signed-off-by`
-         - the change affects hardware it was not tested on, and only
-           the PR body says so
+         - the change was not built, and the repository has no CI which
+           does it, or it was not tested on hardware which it affects, and
+           only the PR body says so
        If the message is right and the code is wrong, post only the
        inline comment. A commit is listed here only if its message has to
-       change.
+       change, and the bullet only says what has to change in it. A wrong
+       claim in the PR body is an inline comment, on the line it is about.
        Use `git show --stat <commit_oid>` and `git show <commit_oid>` in
        the base clone to inspect each commit.
+     - In some repositories `openwrt[bot]` checks formalities, like the
+       subject prefix, the author, a missing description or `Signed-off-by`
+       and `PKG_RELEASE`, and keeps one "Formality Check" comment up to
+       date. Leave out what it lists, also from the bullets you carry over.
+       If its advice contradicts what recent commits to the same package
+       did, say so in one bullet and link one of them.
 
    - **Inline issues** — walk the diff and identify concrete code problems:
      bugs, security issues, missing validation at trust boundaries, memory
@@ -653,9 +661,10 @@ automated routine, not a helpful assistant looking for work to do.
       46 minutes before the error". If no job got as far as building the
       change, add that CI has not tested it yet. If somebody already named
       the reason or asked for a rerun in the conversation, one sentence is
-      enough: only add what is missing there. Leave out a failed commit
-      message check which a commit bullet already covers. Build this list
-      from scratch every time, carry nothing over.
+      enough: only add what is missing there. Leave out the formality
+      checks of `openwrt[bot]`, its own comment explains them, and any other
+      commit message check which a commit bullet already covers. Build this
+      list from scratch every time, carry nothing over.
 
       The boot log part is only for a new board, see step 6. Name the
       concrete points it answers, in one sentence. Drop it once a log was
@@ -670,9 +679,10 @@ automated routine, not a helpful assistant looking for work to do.
 
       Omit a heading entirely if there is nothing to list below it. If
       there are no commit bullets, write `No open points on the commit
-      messages.` instead of that part. Never write that CI passed, is
-      running or did not run, GitHub shows that itself. Nothing else
-      belongs in the comment.
+      messages.` instead of that part, or `No further open points on the
+      commit messages.` if `openwrt[bot]` lists some. Never write that CI
+      passed, is running or did not run, GitHub shows that itself. Nothing
+      else belongs in the comment.
 
       Always write the summary comment, even when nothing is open: its
       marker records the head you reviewed, which decides whether the PR
