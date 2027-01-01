@@ -387,6 +387,11 @@ looking for work to do.
    base clone. Compare with `git show <upstream-sha>`. Commit checks
    (next dimension) still apply.
 
+   **Weblate PRs.** If the author of the PR is `weblate`, its branch is
+   overwritten with every push of Weblate. Add no `suggestion` blocks there:
+   write the right translation into the comment and ask to change it in
+   Weblate.
+
    **Confidence policy (applies to all three dimensions below).** Post
    any finding you have specific evidence for in the diff or in-tree
    files. When you have evidence but cannot verify with certainty
