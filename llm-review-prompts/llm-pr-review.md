@@ -222,13 +222,25 @@ automated routine, not a helpful assistant looking for work to do.
    itself, output `PR #<pr_number>: fetch failed` and end the response.
 
    Use these repositories instead of the ones cloned at session start. They
-   are for reading only: apart from fetching commits, never modify them, and
-   never build or run anything from the PR's checkout. What you may run is
-   code of your own under `/tmp`. If a measurement decides whether a finding
-   is real, you may also copy a library or project, without any PR, to
-   `/tmp`, build it there and run your test program against it. Put the
-   numbers you measured into the comment. Never build OpenWrt itself, that
-   takes hours.
+   are for reading only: apart from fetching commits, never modify them.
+
+   **Building.** You may build the PR's code and the projects it uses, and run
+   their tests or a test program of your own. Do it when it decides whether a
+   finding is real, and put what you measured or saw into the comment. Work on
+   a copy under `/tmp`, and install the packages you need first. Before you
+   build or run anything from a PR, read what it changes in build files,
+   scripts and tests, and leave it if that does anything a build does not
+   need. Then run it without network and without the environment of this
+   session, which can write to GitHub:
+
+       mkdir -p /tmp/build
+       env -i PATH="$PATH" HOME=/tmp/build unshare -rn <command>
+
+   Leave out only `unshare -rn` if it is not permitted here. Blame the PR for
+   a failed build or test only if the base branch passes in the same way.
+   Never build OpenWrt itself, that takes hours. If something cannot be
+   tested, or a command gets blocked, don't look for a way around it: rely on
+   reading the code, and write "not tested" in the comment.
 
    The clones of `openwrt`, `packages` and `luci` download old file
    contents only when needed. `git log -S`, `git log -G` and `git blame`
