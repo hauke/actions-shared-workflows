@@ -53,6 +53,10 @@ FORMALITY_APP = "openwrt"
 KINDS = ["first review", "re-review", "CI update"]
 FIRST_REVIEW, RE_REVIEW, CI_UPDATE = range(3)
 
+# Many authors push several times in a row, and Weblate does it for hours. Wait
+# until the last push is this many seconds ago before reviewing a PR again.
+SETTLE = 3600
+
 # The 100 most recently updated open PRs of a repository are looked at. GitHub
 # stops a query after ten seconds with a 502, so ask for a few at a time.
 PR_PAGE = 25
@@ -74,9 +78,12 @@ query($owner: String!, $name: String!, $bot: String!, $count: Int!,
           nodes { author { login } body updatedAt }
         }
         commits(last: 1) {
-          nodes { commit { statusCheckRollup { contexts {
+          nodes { commit { committedDate statusCheckRollup { contexts {
             checkRunCountsByState { state count }
           } } } }
+        }
+        timelineItems(last: 1, itemTypes: HEAD_REF_FORCE_PUSHED_EVENT) {
+          nodes { ... on HeadRefForcePushedEvent { createdAt } }
         }
       }
     }
@@ -89,6 +96,7 @@ class PullRequest(NamedTuple):
     number: int
     updated: str
     kind: int  # index into KINDS
+    settling: bool  # was just pushed, wait with the next review
 
     def __str__(self):
         return f"{self.repo}#{self.number} ({KINDS[self.kind]})"
@@ -187,6 +195,22 @@ def last_reviewed(pr, comment):
     return None
 
 
+def just_pushed(pr):
+    """Whether the last push is less than SETTLE seconds ago.
+
+    GitHub only tells the time of a force-push. For any other push use the one
+    of the commit, which can be older.
+    """
+    def timestamp(seconds):
+        return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(seconds))
+
+    times = [node["createdAt"] for node in pr["timelineItems"]["nodes"]]
+    times += [node["commit"]["committedDate"] for node in pr["commits"]["nodes"]]
+    now = time.time()
+    # A commit can be dated in the future, which must not block the PR.
+    return any(timestamp(now - SETTLE) < t <= timestamp(now) for t in times)
+
+
 def ci_result(token, repo, sha):
     """When the last check run of a commit completed, and whether any failed."""
     last = ""
@@ -243,7 +267,8 @@ def prs_needing_review(token, repo, bot):
             kind = CI_UPDATE
         else:
             continue
-        pending.append(PullRequest(repo, pr["number"], pr["updatedAt"], kind))
+        pending.append(PullRequest(repo, pr["number"], pr["updatedAt"], kind,
+                                   kind == RE_REVIEW and just_pushed(pr)))
     return pending
 
 
@@ -388,9 +413,14 @@ def main():
             failed = True
         else:
             pending += result
+    settling = [pr for pr in pending if pr.settling]
+    pending = [pr for pr in pending if not pr.settling]
     count = [sum(pr.kind == kind for pr in pending) for kind in range(3)]
     log(f"{len(pending)} PRs: {count[FIRST_REVIEW]} to review for the first "
         f"time, {count[RE_REVIEW]} again, {count[CI_UPDATE]} CI updates")
+    if settling:
+        log(f"{len(settling)} more were just pushed and have to wait: "
+            + ", ".join(f"{pr.repo}#{pr.number}" for pr in settling))
 
     fired = 0
     left = 0
