@@ -18,6 +18,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -49,13 +50,20 @@ CI_FAILED = {"FAILURE", "STARTUP_FAILURE", "TIMED_OUT"}
 KINDS = ["first review", "re-review", "CI update"]
 FIRST_REVIEW, RE_REVIEW, CI_UPDATE = range(3)
 
-# The 100 most recently updated open PRs of a repository. The bot edits its
-# comment on every review, so sorting by update keeps it in view.
+# The 100 most recently updated open PRs of a repository are looked at. GitHub
+# stops a query after ten seconds with a 502, so ask for a few at a time.
+PR_PAGE = 25
+PR_PAGES = 4
+
+# The bot edits its comment on every review, so sorting by update keeps it in
+# view.
 PR_QUERY = """
-query($owner: String!, $name: String!, $bot: String!) {
+query($owner: String!, $name: String!, $bot: String!, $count: Int!,
+      $after: String) {
   repository(owner: $owner, name: $name) {
-    pullRequests(first: 100, states: OPEN,
+    pullRequests(first: $count, after: $after, states: OPEN,
                  orderBy: {field: UPDATED_AT, direction: DESC}) {
+      pageInfo { hasNextPage endCursor }
       nodes {
         number updatedAt headRefOid
         reviews(last: 1, author: $bot) { nodes { commit { oid } } }
@@ -126,9 +134,35 @@ def request(url, headers, body=None):
 
 
 def graphql(token, query, **variables):
-    return request("https://api.github.com/graphql",
-                   {"Authorization": f"Bearer {token}"},
-                   {"query": query, "variables": variables})
+    """Run a query. It changes nothing, so try again if the server fails."""
+    for delay in 5, 15, None:
+        try:
+            return request("https://api.github.com/graphql",
+                           {"Authorization": f"Bearer {token}"},
+                           {"query": query, "variables": variables})
+        except OSError as e:
+            if delay is None or getattr(e, "code", 500) < 500:
+                raise
+            time.sleep(delay)
+
+
+def open_prs(token, repo, bot):
+    """The most recently updated open pull requests of a repository."""
+    owner, name = repo.split("/")
+    prs = {}
+    after = None
+    for _ in range(PR_PAGES):
+        reply = graphql(token, PR_QUERY, owner=owner, name=name, bot=bot,
+                        count=PR_PAGE, after=after)
+        if reply.get("errors"):
+            raise RuntimeError(reply["errors"][0]["message"])
+        page = reply["data"]["repository"]["pullRequests"]
+        # One which is updated meanwhile can show up twice.
+        prs.update((pr["number"], pr) for pr in page["nodes"])
+        if not page["pageInfo"]["hasNextPage"]:
+            break
+        after = page["pageInfo"]["endCursor"]
+    return prs.values()
 
 
 def summary_comment(pr, bot):
@@ -188,12 +222,8 @@ def ci_outdated(token, repo, pr, comment):
 
 def prs_needing_review(token, repo, bot):
     """The pull requests to start a session for."""
-    owner, name = repo.split("/")
-    reply = graphql(token, PR_QUERY, owner=owner, name=name, bot=bot)
-    if reply.get("errors"):
-        raise RuntimeError(reply["errors"][0]["message"])
     pending = []
-    for pr in reply["data"]["repository"]["pullRequests"]["nodes"]:
+    for pr in open_prs(token, repo, bot):
         comment = summary_comment(pr, bot)
         reviewed = last_reviewed(pr, comment)
         if reviewed is None:
@@ -228,7 +258,9 @@ def fire(routine_id, token, pr):
 
 def error_text(e):
     if isinstance(e, urllib.error.HTTPError):
-        return f"HTTP {e.code}: {e.read().decode(errors='replace')[:300]}"
+        text = e.read().decode(errors="replace")[:300]
+        # The load balancer answers with a web page.
+        return f"HTTP {e.code}: {e.reason if text.startswith('<') else text}"
     return str(e)
 
 
