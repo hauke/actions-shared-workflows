@@ -405,11 +405,13 @@ automated routine, not a helpful assistant looking for work to do.
      citation with markdown so the reviewer can click through.
      Link text names the thing (function, `file.c:NNN`, or a
      short description); URL is a GitHub permalink pinned to a
-     commit SHA. Example:
+     commit SHA, of which you use the first 10 characters. Example:
      ``[`state->retrans++` at nf_conntrack_proto_tcp.c:708](<permalink>)``.
      URL shape:
      `https://github.com/<owner>/<repo>/blob/<sha>/<path>#L<line>`
-     (or `#L<start>-L<end>` for a range). For code in another
+     (or `#L<start>-L<end>` for a range). Links of more than 140
+     characters get broken when they are posted: name the file and
+     line without a link then. For code in another
      repository, use the source and the commit from the list of
      step 4; link only those on GitHub, name the file and version
      for the others. For code of the reviewed project, use
