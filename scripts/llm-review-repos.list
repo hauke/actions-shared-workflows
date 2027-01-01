@@ -88,6 +88,9 @@ openssl/openssl:openssl-3.5
 qca/qca-swiss-army-knife
 SELinuxProject/selinux:libselinux-3.12.1
 the-tcpdump-group/libpcap:libpcap-1.11.1
+# The newest version in package/boot/uboot-*. Several packages are on older
+# ones, the sessions fetch their tags when they need them.
+u-boot/u-boot:v2026.10
 ucode-lang/ucode
 util-linux/util-linux:v2.42.4
 wolfSSL/wolfssl:v5.9.4-stable

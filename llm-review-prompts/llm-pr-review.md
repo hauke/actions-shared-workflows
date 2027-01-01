@@ -383,6 +383,11 @@ automated routine, not a helpful assistant looking for work to do.
    does not come up by itself or loses the configuration, that is a finding,
    even if the author lists it as a limitation.
 
+   Mainline U-Boot is in the list of step 4, but the board's
+   `package/boot/uboot-*` may use another `PKG_VERSION` than that clone. Fetch
+   its tag there then, like `git fetch -q --depth=1 origin tag v2026.07`, and
+   read the files with `git show v2026.07:configs/<name>_defconfig`.
+
    Then look for a boot log in the PR body, the commit message and the
    conversation. If there is one, check the DTS against it: memory size,
    flash chip and partitions, Ethernet PHYs and switch, Wi-Fi, MAC
