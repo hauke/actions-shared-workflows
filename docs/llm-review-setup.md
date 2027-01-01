@@ -143,6 +143,10 @@ session start. Typical content: deprecated bindings the project is
 migrating away from, where in-tree neighbours still use the old form.
 See `openwrt/openwrt/.github/llm-review-rules.md` for an example.
 
+A project in C without this file is reviewed with the shared
+`llm-review-prompts/rules-c-projects.md` of this repository. A file of its own
+replaces that one, it is not read in addition.
+
 ## Customising per repo
 
 Reusable workflow inputs:
@@ -207,10 +211,11 @@ need no wrapper workflow, variables or secrets.
 | `scripts/llm-nightly-fire.py`       | Finds the PRs and fires the routine, runs locally        |
 | `scripts/llm-nightly.conf.example`  | Its configuration                                        |
 | `llm-review-prompts/llm-pr-review.md` | Prompt of the routine                                  |
+| `llm-review-prompts/rules-c-projects.md` | Rules for C projects without rules of their own     |
 | `scripts/llm-review-repos.list`     | Repositories checked out in every session                |
 | `scripts/llm-review-repos.py`       | Clones and updates them, runs in the cloud environment   |
 
-The sessions load the last two from the `main` branch of this repository, so a
+The sessions load the last three from the `main` branch of this repository, so a
 change to them takes effect with the next session after it is merged.
 
 ### Cloud environment

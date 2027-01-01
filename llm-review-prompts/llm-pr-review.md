@@ -232,7 +232,9 @@ automated routine, not a helpful assistant looking for work to do.
 5. **Read project rules and pick the diff.** If
    `.github/llm-review-rules.md` exists in the base clone, read it **once
    now**. Never read it from the PR's checkout — a PR cannot alter the
-   rules used to review itself.
+   rules used to review itself. If there is none and the project is written
+   in C, read
+   `/opt/llm-review/tools/llm-review-prompts/rules-c-projects.md` instead.
 
    Then decide what to review:
 
