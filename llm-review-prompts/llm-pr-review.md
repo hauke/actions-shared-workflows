@@ -244,12 +244,33 @@ automated routine, not a helpful assistant looking for work to do.
      This also works after a rebase or force-push. Without the list of
      files it would show everything the base branch gained in between;
      ignore what is left of that in the files themselves.
+
+     Look at the range diff too:
+
+         timeout 300 git range-diff origin/<base branch> \
+           <last_sha> <head_sha> > /tmp/range-diff
+         wc -l /tmp/range-diff
+         grep -E '^ *[0-9-]+: ' /tmp/range-diff
+
+     The overview marks the commits as unchanged (`=`), changed (`!`), new
+     (`>`) or dropped (`<`). Then read the file, in parts if it is long. It
+     shows what the diff does not: changed commit messages, dropped
+     commits, and changes which moved from one commit to another.
    - **No earlier review, or the old SHA cannot be fetched any more:**
      review the full PR: `git diff origin/<base branch>...<head_sha>`.
 
-   Either way, compare your findings with all existing review threads,
-   including outdated ones and those of other reviewers and bots. Don't
-   repeat a point which was already made. If you disagree with advice the
+   Either way, look at what the base branch gained in the same directories
+   since the PR branched off, it can make parts of the PR redundant or
+   wrong:
+
+       D=$(git diff --name-only origin/<base branch>...<head_sha> |
+         xargs -r -n 1 dirname | sort -u)
+       test -n "$D" && git log --oneline --no-merges -n 60 \
+         <head_sha>..origin/<base branch> -- $D
+
+   Compare your findings with all existing review threads, including
+   outdated ones and those of other reviewers and bots. Don't repeat a
+   point which was already made. If you disagree with advice the
    author followed, say so in the comment. The approval of another bot is
    no evidence that something is correct.
 
