@@ -296,10 +296,23 @@ def fire(routine_id, token, pr):
 
 def error_text(e):
     if isinstance(e, urllib.error.HTTPError):
-        text = e.read().decode(errors="replace")[:300]
+        text = e.read().decode(errors="replace")
+        try:
+            text = json.loads(text)["error"]["message"]
+        except (ValueError, KeyError, TypeError):
+            pass
         # The load balancer answers with a web page.
-        return f"HTTP {e.code}: {e.reason if text.startswith('<') else text}"
+        return f"HTTP {e.code}: {e.reason if text.startswith('<') else text[:300]}"
     return str(e)
+
+
+def retry_text(e):
+    """From when on the API accepts requests again, if it says so."""
+    seconds = e.headers.get("Retry-After") or ""
+    if not seconds.isdecimal():
+        return ""
+    then = time.localtime(time.time() + int(seconds))
+    return time.strftime(" (try again after %Y-%m-%d %H:%M)", then)
 
 
 def find_config():
@@ -444,11 +457,12 @@ def main():
         except (OSError, ValueError) as e:
             if isinstance(e, urllib.error.HTTPError) and e.code < 500:
                 # Refused, and it would refuse the other PRs as well. Reaching
-                # the hourly limit is normal, everything else is a mistake.
+                # a limit is normal, everything else is a mistake. It can be the
+                # hourly one or the usage of the account, so print the reason.
                 closed.add(routine_id)
                 left += 1
                 if e.code == 429:
-                    log(f"{pr}: postponed, the routine is rate limited")
+                    log(f"{pr}: postponed, {error_text(e)}{retry_text(e)}")
                     continue
             else:
                 # Count it, a timed out request may have started a session.
