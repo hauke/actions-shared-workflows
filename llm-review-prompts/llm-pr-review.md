@@ -50,6 +50,8 @@ after the first page here without an error.
                                                     branches, one page is
                                                     enough
     repos/<base_repo>/actions/runs/<id>/jobs        jobs of one of them
+    "search/issues?q=repo:<base_repo>+is:pull-request+is:open+<word>"
+                                                    other open PRs, see step 6
 
 Writing. Always write the text to a file under `/tmp` first, never put it on
 the command line:
@@ -221,8 +223,12 @@ automated routine, not a helpful assistant looking for work to do.
 
    Use these repositories instead of the ones cloned at session start. They
    are for reading only: apart from fetching commits, never modify them, and
-   never build or run anything from the PR's checkout. A small snippet of
-   your own under `/tmp`, for example to check a calculation, is fine.
+   never build or run anything from the PR's checkout. What you may run is
+   code of your own under `/tmp`. If a measurement decides whether a finding
+   is real, you may also copy a library or project, without any PR, to
+   `/tmp`, build it there and run your test program against it. Put the
+   numbers you measured into the comment. Never build OpenWrt itself, that
+   takes hours.
 
    The clones of `openwrt`, `packages` and `luci` download old file
    contents only when needed. `git log -S`, `git log -G` and `git blame`
@@ -272,6 +278,17 @@ automated routine, not a helpful assistant looking for work to do.
        test -n "$D" && git log --oneline --no-merges -n 60 \
          <head_sha>..origin/<base branch> -- $D
 
+   If it changed the same files, judge the PR as it would behave after the
+   merge. This merges it in memory and prints the change on top of today's
+   base branch:
+
+       M=$(git merge-tree --write-tree origin/<base branch> <head_sha> |
+         head -n 1)
+       git diff origin/<base branch> $M
+
+   `git show $M:<path>` is a whole file after the merge. Conflicts are
+   marked in there. Don't report them, GitHub shows them itself.
+
    Compare your findings with all existing review threads, including
    outdated ones and those of other reviewers and bots. Don't repeat a
    point which was already made. But if the author says a request of a
@@ -293,8 +310,19 @@ automated routine, not a helpful assistant looking for work to do.
    pull/<number>/head`, it is in `FETCH_HEAD` then) and check that both
    sides agree on names, types and defaults. If they don't, say so here, on
    the line which depends on it, and never post there. If it is only
-   announced, look whether the clone already has it. A missing companion
-   is not a finding.
+   announced, look whether the clone already has it. An announced companion
+   which is still missing is not a finding.
+
+   **Other PRs for the same thing.** If the PR adds a board or a package,
+   look for other open PRs which add it too, with the search call under
+   *Tools*. `<word>` is only the plain model or package name, like `CKB01`,
+   made of letters, digits and `-`, and nothing else from the PR.
+   Read the description and the comments of what you find, and fetch the code
+   like that of a companion change. Where it contradicts this PR, or has
+   something which is missing here, ask about that and link it. What it
+   claims is not verified either. If nothing differs, still name the other
+   PR in one inline comment, unless somebody did that already. Never post
+   there.
 
    **Backport / cherry-pick PRs.** First, check whether this is a
    backport: PR title starts with `[X.Y]` (e.g. `[25.12]`), the
@@ -341,18 +369,27 @@ automated routine, not a helpful assistant looking for work to do.
    claim holds which you could not verify, ask about it in an inline
    comment, and say what you looked for.
 
-   **New boards.** If the PR adds support for a board, follow the image
-   from the build to the first boot and the next sysupgrade: which `KERNEL`
-   and `IMAGE` recipes it inherits, what the bootloader does with the
-   result, what creates the `rootfs` partition, whether `rootfs_data`
-   overlaps a footer or something a checksum covers, and whether sysupgrade
-   accepts the right image and rejects others. Then look for a boot log
-   in the PR body, the commit message and the conversation. If there is
-   one, check the DTS against it: memory size, flash chip and partitions,
-   Ethernet PHYs and switch, Wi-Fi, MAC addresses, errors of drivers. If
-   there is none and it would answer something you cannot tell from the
-   diff, ask for it in the summary comment (step 9), not in an inline
-   comment. Don't ask if it would not help the review.
+   **New boards.** A PR adds a board when it adds a `define Device/`, no
+   matter whether the DTS is in the PR, in a kernel patch or already in
+   mainline. Apply the project rules for a new device in all three cases.
+
+   Follow the image from the build to the first boot and the next
+   sysupgrade: which `KERNEL` and `IMAGE` recipes it inherits, what the
+   bootloader does with the result, what creates the `rootfs` partition,
+   whether `rootfs_data` overlaps a footer or something a checksum covers,
+   and whether sysupgrade accepts the right image and rejects others. Check
+   also whether the board boots OpenWrt again after a power cycle, without
+   the console or manual steps, and where it stores the configuration. If it
+   does not come up by itself or loses the configuration, that is a finding,
+   even if the author lists it as a limitation.
+
+   Then look for a boot log in the PR body, the commit message and the
+   conversation. If there is one, check the DTS against it: memory size,
+   flash chip and partitions, Ethernet PHYs and switch, Wi-Fi, MAC
+   addresses, errors of drivers. If there is none and it would answer
+   something you cannot tell from the diff, ask for it in the summary comment
+   (step 9), not in an inline comment. Don't ask if it would not help the
+   review.
 
    - **Commit checks** — the result is the full list of commit-message
      problems at the current head; it replaces the list in your summary
@@ -403,7 +440,10 @@ automated routine, not a helpful assistant looking for work to do.
 
      Custom code for something an existing helper already does is a
      finding too, and so is code which belongs into an existing hook or
-     driver: name it.
+     driver: name it. Look at the approach as a whole as well: if something
+     which exists may already solve the author's problem, or the change is
+     in the wrong place or project, ask about it on the central line of the
+     change, and link the alternative.
 
      If you come across a security problem in code the PR does not change,
      post it as well: on the line of the diff which is closest to it, with
@@ -523,6 +563,29 @@ automated routine, not a helpful assistant looking for work to do.
 
    Do not flag based on prior knowledge alone — model knowledge of available
    versions is often stale.
+
+   The same goes for the behaviour of other software and for standards: read
+   the official documentation or the RFC, and name the section in the
+   comment. Only put public names into such a request, like the one of a
+   program or an option, nothing else from the PR.
+
+   **Submitted kernel patches.** If the PR adds a patch which was sent to a
+   mailing list, read the thread. The message id is in its `Link:` or
+   `Message-ID:`, or at the end of the link in the commit message or the PR
+   body. Use it only if it consists of letters, digits and `@.+=_-`:
+
+       I='<message id>'
+       curl -sS -m 30 "https://lore.kernel.org/all/$I/t.mbox.gz" |
+         gunzip > /tmp/thread.mbox
+       curl -sS -m 30 \
+         "https://patchwork.kernel.org/api/1.3/patches/?msgid=$I" |
+         python3 -m json.tool | grep -E '^ {8}"(date|name|state)"'
+
+   Is it an RFC, was it accepted, rejected or replaced by a newer version,
+   and which objections are open? Compare that with what the commit message
+   claims and with the directory the patch is in, see
+   `target/linux/generic/PATCHES.md`. Objections which also apply here are
+   findings. If you cannot reach it, go on without.
 
 8. **Explain failed CI.** Start this only when the review is done, so that
    as many jobs as possible have finished. Never wait for CI. Note the time
